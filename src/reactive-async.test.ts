@@ -112,7 +112,11 @@ describe("compileReactive — async effect (perform Async)", () => {
 
     // Reference "x" in the expr so depsSignal tracks it; the let binding makes
     // it a free variable without affecting the async result.
-    const expr = ["let", [["_dep", "x"]], ["perform", "Async", asyncFn]] as unknown as Expr;
+    const expr = [
+      "let",
+      [["_dep", ["var", "x"]]],
+      ["perform", "Async", asyncFn],
+    ] as unknown as Expr;
     const fn = compileReactive(expr);
     const out = asAsyncSig(fn({ x }));
 
@@ -158,7 +162,11 @@ describe("compileReactive — async effect (perform Async)", () => {
     });
 
     // Reference "x" in the expr so depsSignal tracks it.
-    const expr = ["let", [["_dep", "x"]], ["perform", "Async", asyncFn]] as unknown as Expr;
+    const expr = [
+      "let",
+      [["_dep", ["var", "x"]]],
+      ["perform", "Async", asyncFn],
+    ] as unknown as Expr;
     const fn = compileReactive(expr);
     fn({ x });
 
@@ -196,7 +204,11 @@ describe("compileReactive — async effect (perform Async)", () => {
     // The async fn resolves with the current value of x (read from JS closure).
     // Reference "x" in the expr so depsSignal tracks it and re-runs on change.
     const asyncFn = makeAsyncFnCap((_signal) => Promise.resolve(x.get()));
-    const expr = ["let", [["_dep", "x"]], ["perform", "Async", asyncFn]] as unknown as Expr;
+    const expr = [
+      "let",
+      [["_dep", ["var", "x"]]],
+      ["perform", "Async", asyncFn],
+    ] as unknown as Expr;
     const fn = compileReactive(expr);
     const out = asAsyncSig(fn({ x }));
 

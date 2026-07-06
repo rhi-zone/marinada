@@ -12,30 +12,52 @@ export type StdBinding = {
  */
 export const STD_BINDINGS: StdBinding[] = [
   // --- Function combinators ---
-  { name: "identity", expr: ["fn", ["x"], "x"] },
-  { name: "compose", expr: ["fn", ["f", "g"], ["fn", ["x"], ["call", "f", ["call", "g", "x"]]]] },
-  { name: "const", expr: ["fn", ["x"], ["fn", ["_"], "x"]] },
-  { name: "flip", expr: ["fn", ["f"], ["fn", ["a", "b"], ["call", "f", "b", "a"]]] },
+  { name: "identity", expr: ["fn", ["x"], ["var", "x"]] },
+  {
+    name: "compose",
+    expr: [
+      "fn",
+      ["f", "g"],
+      ["fn", ["x"], ["call", ["var", "f"], ["call", ["var", "g"], ["var", "x"]]]],
+    ],
+  },
+  { name: "const", expr: ["fn", ["x"], ["fn", ["_"], ["var", "x"]]] },
+  {
+    name: "flip",
+    expr: ["fn", ["f"], ["fn", ["a", "b"], ["call", ["var", "f"], ["var", "b"], ["var", "a"]]]],
+  },
 
   // --- Option<T> = None | Some(T) ---
   // Uppercase aliases — importers may list "None", "Some", "Ok", "Err" in
   // their import list; these bindings satisfy UNDEFINED_EXPORT checks while
   // the evaluator also handles them via the uppercase-tag convention.
   { name: "None", expr: ["None"] },
-  { name: "Some", expr: ["fn", ["x"], ["Some", "x"]] },
-  { name: "some", expr: ["fn", ["x"], ["Some", "x"]] },
+  { name: "Some", expr: ["fn", ["x"], ["Some", ["var", "x"]]] },
+  { name: "some", expr: ["fn", ["x"], ["Some", ["var", "x"]]] },
   { name: "none", expr: ["None"] },
   {
     name: "is-some",
-    expr: ["fn", ["opt"], ["match", "opt", [["Some", "_"], true], [["None"], false]]],
+    expr: ["fn", ["opt"], ["match", ["var", "opt"], [["Some", "_"], true], [["None"], false]]],
   },
   {
     name: "is-none",
-    expr: ["fn", ["opt"], ["match", "opt", [["None"], true], [["Some", "_"], false]]],
+    expr: ["fn", ["opt"], ["match", ["var", "opt"], [["None"], true], [["Some", "_"], false]]],
   },
   {
     name: "unwrap-or",
-    expr: ["fn", ["opt", "default"], ["match", "opt", [["Some", "x"], "x"], [["None"], "default"]]],
+    expr: [
+      "fn",
+      ["opt", "default"],
+      [
+        "match",
+        ["var", "opt"],
+        [
+          ["Some", "x"],
+          ["var", "x"],
+        ],
+        [["None"], ["var", "default"]],
+      ],
+    ],
   },
   {
     name: "map-option",
@@ -44,10 +66,10 @@ export const STD_BINDINGS: StdBinding[] = [
       ["f", "opt"],
       [
         "match",
-        "opt",
+        ["var", "opt"],
         [
           ["Some", "x"],
-          ["Some", ["call", "f", "x"]],
+          ["Some", ["call", ["var", "f"], ["var", "x"]]],
         ],
         [["None"], ["None"]],
       ],
@@ -60,10 +82,10 @@ export const STD_BINDINGS: StdBinding[] = [
       ["f", "opt"],
       [
         "match",
-        "opt",
+        ["var", "opt"],
         [
           ["Some", "x"],
-          ["call", "f", "x"],
+          ["call", ["var", "f"], ["var", "x"]],
         ],
         [["None"], ["None"]],
       ],
@@ -76,29 +98,29 @@ export const STD_BINDINGS: StdBinding[] = [
       ["opt", "fallback"],
       [
         "match",
-        "opt",
+        ["var", "opt"],
         [
           ["Some", "x"],
-          ["Some", "x"],
+          ["Some", ["var", "x"]],
         ],
-        [["None"], "fallback"],
+        [["None"], ["var", "fallback"]],
       ],
     ],
   },
 
   // --- Result<T, E> = Ok(T) | Err(E) ---
   // Uppercase aliases (see Option section above).
-  { name: "Ok", expr: ["fn", ["x"], ["Ok", "x"]] },
-  { name: "Err", expr: ["fn", ["e"], ["Err", "e"]] },
-  { name: "ok", expr: ["fn", ["x"], ["Ok", "x"]] },
-  { name: "err", expr: ["fn", ["e"], ["Err", "e"]] },
+  { name: "Ok", expr: ["fn", ["x"], ["Ok", ["var", "x"]]] },
+  { name: "Err", expr: ["fn", ["e"], ["Err", ["var", "e"]]] },
+  { name: "ok", expr: ["fn", ["x"], ["Ok", ["var", "x"]]] },
+  { name: "err", expr: ["fn", ["e"], ["Err", ["var", "e"]]] },
   {
     name: "is-ok",
-    expr: ["fn", ["r"], ["match", "r", [["Ok", "_"], true], [["Err", "_"], false]]],
+    expr: ["fn", ["r"], ["match", ["var", "r"], [["Ok", "_"], true], [["Err", "_"], false]]],
   },
   {
     name: "is-err",
-    expr: ["fn", ["r"], ["match", "r", [["Err", "_"], true], [["Ok", "_"], false]]],
+    expr: ["fn", ["r"], ["match", ["var", "r"], [["Err", "_"], true], [["Ok", "_"], false]]],
   },
   {
     name: "unwrap-or-else",
@@ -107,11 +129,14 @@ export const STD_BINDINGS: StdBinding[] = [
       ["r", "f"],
       [
         "match",
-        "r",
-        [["Ok", "x"], "x"],
+        ["var", "r"],
+        [
+          ["Ok", "x"],
+          ["var", "x"],
+        ],
         [
           ["Err", "e"],
-          ["call", "f", "e"],
+          ["call", ["var", "f"], ["var", "e"]],
         ],
       ],
     ],
@@ -123,14 +148,14 @@ export const STD_BINDINGS: StdBinding[] = [
       ["f", "r"],
       [
         "match",
-        "r",
+        ["var", "r"],
         [
           ["Ok", "x"],
-          ["Ok", ["call", "f", "x"]],
+          ["Ok", ["call", ["var", "f"], ["var", "x"]]],
         ],
         [
           ["Err", "e"],
-          ["Err", "e"],
+          ["Err", ["var", "e"]],
         ],
       ],
     ],
@@ -142,14 +167,14 @@ export const STD_BINDINGS: StdBinding[] = [
       ["f", "r"],
       [
         "match",
-        "r",
+        ["var", "r"],
         [
           ["Ok", "x"],
-          ["Ok", "x"],
+          ["Ok", ["var", "x"]],
         ],
         [
           ["Err", "e"],
-          ["Err", ["call", "f", "e"]],
+          ["Err", ["call", ["var", "f"], ["var", "e"]]],
         ],
       ],
     ],
@@ -161,31 +186,41 @@ export const STD_BINDINGS: StdBinding[] = [
       ["f", "r"],
       [
         "match",
-        "r",
+        ["var", "r"],
         [
           ["Ok", "x"],
-          ["call", "f", "x"],
+          ["call", ["var", "f"], ["var", "x"]],
         ],
         [
           ["Err", "e"],
-          ["Err", "e"],
+          ["Err", ["var", "e"]],
         ],
       ],
     ],
   },
 
   // --- Numeric helpers ---
-  { name: "clamp", expr: ["fn", ["x", "lo", "hi"], ["max", "lo", ["min", "x", "hi"]]] },
+  {
+    name: "clamp",
+    expr: ["fn", ["x", "lo", "hi"], ["max", ["var", "lo"], ["min", ["var", "x"], ["var", "hi"]]]],
+  },
   {
     name: "between?",
-    expr: ["fn", ["x", "lo", "hi"], ["and", [">=", "x", "lo"], ["<=", "x", "hi"]]],
+    expr: [
+      "fn",
+      ["x", "lo", "hi"],
+      ["and", [">=", ["var", "x"], ["var", "lo"]], ["<=", ["var", "x"], ["var", "hi"]]],
+    ],
   },
   // sign: -1, 0, or 1 — uses nested if since cond is not a primitive
-  { name: "sign", expr: ["fn", ["x"], ["if", ["<", "x", 0], -1, ["if", [">", "x", 0], 1, 0]]] },
+  {
+    name: "sign",
+    expr: ["fn", ["x"], ["if", ["<", ["var", "x"], 0], -1, ["if", [">", ["var", "x"], 0], 1, 0]]],
+  },
 
   // --- String helpers ---
-  { name: "str-empty?", expr: ["fn", ["s"], ["==", ["str-len", "s"], 0]] },
-  { name: "bool->str", expr: ["fn", ["b"], ["to-string", "b"]] },
+  { name: "str-empty?", expr: ["fn", ["s"], ["==", ["str-len", ["var", "s"]], 0]] },
+  { name: "bool->str", expr: ["fn", ["b"], ["to-string", ["var", "b"]]] },
 
   // --- Higher-order collection functions ---
   // map: apply f to each element, returning a new array.
@@ -201,21 +236,25 @@ export const STD_BINDINGS: StdBinding[] = [
             ["f", "xs", "acc", "i"],
             [
               "if",
-              ["==", "i", ["count", "xs"]],
-              "acc",
+              ["==", ["var", "i"], ["count", ["var", "xs"]]],
+              ["var", "acc"],
               [
                 "call",
-                "go",
-                "f",
-                "xs",
-                ["array-push", "acc", ["call", "f", ["array-get", "xs", "i"]]],
-                ["+", "i", 1],
+                ["var", "go"],
+                ["var", "f"],
+                ["var", "xs"],
+                [
+                  "array-push",
+                  ["var", "acc"],
+                  ["call", ["var", "f"], ["array-get", ["var", "xs"], ["var", "i"]]],
+                ],
+                ["+", ["var", "i"], 1],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["f", "xs"], ["call", "go", "f", "xs", ["array"], 0]],
+      ["fn", ["f", "xs"], ["call", ["var", "go"], ["var", "f"], ["var", "xs"], ["array"], 0]],
     ],
   },
 
@@ -232,23 +271,37 @@ export const STD_BINDINGS: StdBinding[] = [
             ["f", "xs", "acc", "i"],
             [
               "if",
-              ["==", "i", ["count", "xs"]],
-              "acc",
+              ["==", ["var", "i"], ["count", ["var", "xs"]]],
+              ["var", "acc"],
               [
                 "let",
-                [["item", ["array-get", "xs", "i"]]],
+                [["item", ["array-get", ["var", "xs"], ["var", "i"]]]],
                 [
                   "if",
-                  ["call", "f", "item"],
-                  ["call", "go", "f", "xs", ["array-push", "acc", "item"], ["+", "i", 1]],
-                  ["call", "go", "f", "xs", "acc", ["+", "i", 1]],
+                  ["call", ["var", "f"], ["var", "item"]],
+                  [
+                    "call",
+                    ["var", "go"],
+                    ["var", "f"],
+                    ["var", "xs"],
+                    ["array-push", ["var", "acc"], ["var", "item"]],
+                    ["+", ["var", "i"], 1],
+                  ],
+                  [
+                    "call",
+                    ["var", "go"],
+                    ["var", "f"],
+                    ["var", "xs"],
+                    ["var", "acc"],
+                    ["+", ["var", "i"], 1],
+                  ],
                 ],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["f", "xs"], ["call", "go", "f", "xs", ["array"], 0]],
+      ["fn", ["f", "xs"], ["call", ["var", "go"], ["var", "f"], ["var", "xs"], ["array"], 0]],
     ],
   },
 
@@ -265,21 +318,25 @@ export const STD_BINDINGS: StdBinding[] = [
             ["f", "xs", "acc", "i"],
             [
               "if",
-              ["==", "i", ["count", "xs"]],
-              "acc",
+              ["==", ["var", "i"], ["count", ["var", "xs"]]],
+              ["var", "acc"],
               [
                 "call",
-                "go",
-                "f",
-                "xs",
-                ["call", "f", "acc", ["array-get", "xs", "i"]],
-                ["+", "i", 1],
+                ["var", "go"],
+                ["var", "f"],
+                ["var", "xs"],
+                ["call", ["var", "f"], ["var", "acc"], ["array-get", ["var", "xs"], ["var", "i"]]],
+                ["+", ["var", "i"], 1],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["f", "init", "xs"], ["call", "go", "f", "xs", "init", 0]],
+      [
+        "fn",
+        ["f", "init", "xs"],
+        ["call", ["var", "go"], ["var", "f"], ["var", "xs"], ["var", "init"], 0],
+      ],
     ],
   },
 
@@ -296,19 +353,19 @@ export const STD_BINDINGS: StdBinding[] = [
             ["f", "xs", "i"],
             [
               "if",
-              ["==", "i", ["count", "xs"]],
+              ["==", ["var", "i"], ["count", ["var", "xs"]]],
               null,
               [
                 "if",
-                ["call", "f", ["array-get", "xs", "i"]],
-                ["array-get", "xs", "i"],
-                ["call", "go", "f", "xs", ["+", "i", 1]],
+                ["call", ["var", "f"], ["array-get", ["var", "xs"], ["var", "i"]]],
+                ["array-get", ["var", "xs"], ["var", "i"]],
+                ["call", ["var", "go"], ["var", "f"], ["var", "xs"], ["+", ["var", "i"], 1]],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["f", "xs"], ["call", "go", "f", "xs", 0]],
+      ["fn", ["f", "xs"], ["call", ["var", "go"], ["var", "f"], ["var", "xs"], 0]],
     ],
   },
 
@@ -325,19 +382,19 @@ export const STD_BINDINGS: StdBinding[] = [
             ["f", "xs", "i"],
             [
               "if",
-              ["==", "i", ["count", "xs"]],
+              ["==", ["var", "i"], ["count", ["var", "xs"]]],
               true,
               [
                 "if",
-                ["call", "f", ["array-get", "xs", "i"]],
-                ["call", "go", "f", "xs", ["+", "i", 1]],
+                ["call", ["var", "f"], ["array-get", ["var", "xs"], ["var", "i"]]],
+                ["call", ["var", "go"], ["var", "f"], ["var", "xs"], ["+", ["var", "i"], 1]],
                 false,
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["f", "xs"], ["call", "go", "f", "xs", 0]],
+      ["fn", ["f", "xs"], ["call", ["var", "go"], ["var", "f"], ["var", "xs"], 0]],
     ],
   },
 
@@ -355,19 +412,19 @@ export const STD_BINDINGS: StdBinding[] = [
             ["f", "xs", "i"],
             [
               "if",
-              ["==", "i", ["count", "xs"]],
+              ["==", ["var", "i"], ["count", ["var", "xs"]]],
               false,
               [
                 "if",
-                ["call", "f", ["array-get", "xs", "i"]],
+                ["call", ["var", "f"], ["array-get", ["var", "xs"], ["var", "i"]]],
                 true,
-                ["call", "go", "f", "xs", ["+", "i", 1]],
+                ["call", ["var", "go"], ["var", "f"], ["var", "xs"], ["+", ["var", "i"], 1]],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["f", "xs"], ["call", "go", "f", "xs", 0]],
+      ["fn", ["f", "xs"], ["call", ["var", "go"], ["var", "f"], ["var", "xs"], 0]],
     ],
   },
 
@@ -386,14 +443,14 @@ export const STD_BINDINGS: StdBinding[] = [
             ["src", "acc", "i"],
             [
               "if",
-              ["==", "i", ["count", "src"]],
-              "acc",
+              ["==", ["var", "i"], ["count", ["var", "src"]]],
+              ["var", "acc"],
               [
                 "call",
-                "append-all",
-                "src",
-                ["array-push", "acc", ["array-get", "src", "i"]],
-                ["+", "i", 1],
+                ["var", "append-all"],
+                ["var", "src"],
+                ["array-push", ["var", "acc"], ["array-get", ["var", "src"], ["var", "i"]]],
+                ["+", ["var", "i"], 1],
               ],
             ],
           ],
@@ -406,21 +463,27 @@ export const STD_BINDINGS: StdBinding[] = [
             ["f", "xs", "acc", "i"],
             [
               "if",
-              ["==", "i", ["count", "xs"]],
-              "acc",
+              ["==", ["var", "i"], ["count", ["var", "xs"]]],
+              ["var", "acc"],
               [
                 "call",
-                "go",
-                "f",
-                "xs",
-                ["call", "append-all", ["call", "f", ["array-get", "xs", "i"]], "acc", 0],
-                ["+", "i", 1],
+                ["var", "go"],
+                ["var", "f"],
+                ["var", "xs"],
+                [
+                  "call",
+                  ["var", "append-all"],
+                  ["call", ["var", "f"], ["array-get", ["var", "xs"], ["var", "i"]]],
+                  ["var", "acc"],
+                  0,
+                ],
+                ["+", ["var", "i"], 1],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["f", "xs"], ["call", "go", "f", "xs", ["array"], 0]],
+      ["fn", ["f", "xs"], ["call", ["var", "go"], ["var", "f"], ["var", "xs"], ["array"], 0]],
     ],
   },
 
@@ -437,19 +500,19 @@ export const STD_BINDINGS: StdBinding[] = [
             ["xs", "v", "i"],
             [
               "if",
-              ["==", "i", ["count", "xs"]],
+              ["==", ["var", "i"], ["count", ["var", "xs"]]],
               false,
               [
                 "if",
-                ["==", ["array-get", "xs", "i"], "v"],
+                ["==", ["array-get", ["var", "xs"], ["var", "i"]], ["var", "v"]],
                 true,
-                ["call", "go", "xs", "v", ["+", "i", 1]],
+                ["call", ["var", "go"], ["var", "xs"], ["var", "v"], ["+", ["var", "i"], 1]],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["xs", "v"], ["call", "go", "xs", "v", 0]],
+      ["fn", ["xs", "v"], ["call", ["var", "go"], ["var", "xs"], ["var", "v"], 0]],
     ],
   },
 
@@ -466,19 +529,19 @@ export const STD_BINDINGS: StdBinding[] = [
             ["xs", "v", "i"],
             [
               "if",
-              ["==", "i", ["count", "xs"]],
+              ["==", ["var", "i"], ["count", ["var", "xs"]]],
               -1,
               [
                 "if",
-                ["==", ["array-get", "xs", "i"], "v"],
-                "i",
-                ["call", "go", "xs", "v", ["+", "i", 1]],
+                ["==", ["array-get", ["var", "xs"], ["var", "i"]], ["var", "v"]],
+                ["var", "i"],
+                ["call", ["var", "go"], ["var", "xs"], ["var", "v"], ["+", ["var", "i"], 1]],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["xs", "v"], ["call", "go", "xs", "v", 0]],
+      ["fn", ["xs", "v"], ["call", ["var", "go"], ["var", "xs"], ["var", "v"], 0]],
     ],
   },
 ];

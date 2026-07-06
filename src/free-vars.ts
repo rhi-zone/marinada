@@ -3,8 +3,9 @@ import type { Expr } from "./types.ts";
 /**
  * Collect the free variables of a Marinada expression.
  *
- * A variable is free if it appears as a string atom that is not bound by an
- * enclosing binding form (fn, let, letrec, match).
+ * A variable is free if it appears as a reference `["var", name]` that is not
+ * bound by an enclosing binding form (fn, let, letrec, match). Bare strings are
+ * string literals, not references, and contribute no free variables.
  */
 export function freeVariables(expr: Expr): Set<string> {
   const result = new Set<string>();
@@ -17,7 +18,7 @@ function collect(expr: Expr, bound: Set<string>, out: Set<string>): void {
     return;
   }
   if (typeof expr === "string") {
-    if (!bound.has(expr)) out.add(expr);
+    // Bare strings are string literals, not variable references.
     return;
   }
   // Non-array object: an opaque Value embedded directly in the expression tree
@@ -26,7 +27,11 @@ function collect(expr: Expr, bound: Set<string>, out: Set<string>): void {
   // Array form
   if (expr.length === 0) return;
   const [op, ...args] = expr;
-  if (op === "fn") {
+  if (op === "var") {
+    // ["var", name] — the variable use-site.
+    const name = args[0];
+    if (typeof name === "string" && !bound.has(name)) out.add(name);
+  } else if (op === "fn") {
     // ["fn", params, body]
     const params = args[0] as string[];
     const body = args[1] as Expr;

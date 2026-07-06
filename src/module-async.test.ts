@@ -29,13 +29,13 @@ describe("evaluateModuleAsync", () => {
 
   it("works with a sync resolver (backward compat — every Resolver is an AsyncResolver)", async () => {
     const libMod: Module = {
-      main: ["let", [["add", ["fn", ["x", "y"], ["+", "x", "y"]]]], null],
+      main: ["let", [["add", ["fn", ["x", "y"], ["+", ["var", "x"], ["var", "y"]]]]], null],
       exports: ["add"],
     };
     const dep = mapResolver({ "local:math": libMod });
     const module: Module = {
       imports: [{ from: "local:math", import: ["add"] }],
-      main: ["call", "add", 3, 4],
+      main: ["call", ["var", "add"], 3, 4],
     };
     const result = await evaluateModuleAsync(module, { resolver: dep });
     expect(result).toEqual({ ok: true, value: int(7) });
@@ -43,7 +43,7 @@ describe("evaluateModuleAsync", () => {
 
   it("works with an async resolver (resolver returns a Promise)", async () => {
     const libMod: Module = {
-      main: ["let", [["double", ["fn", ["x"], ["*", "x", 2]]]], null],
+      main: ["let", [["double", ["fn", ["x"], ["*", ["var", "x"], 2]]]], null],
       exports: ["double"],
     };
     const asyncResolver = async (path: string): Promise<Module | null> => {
@@ -52,7 +52,7 @@ describe("evaluateModuleAsync", () => {
     };
     const module: Module = {
       imports: [{ from: "async:math", import: ["double"] }],
-      main: ["call", "double", 5],
+      main: ["call", ["var", "double"], 5],
     };
     const result = await evaluateModuleAsync(module, { resolver: asyncResolver });
     expect(result).toEqual({ ok: true, value: int(10) });
@@ -61,7 +61,7 @@ describe("evaluateModuleAsync", () => {
   it("evaluates with lib:std available (libStdResolver works as AsyncResolver)", async () => {
     const module: Module = {
       imports: [{ from: "lib:std", import: ["map"] }],
-      main: ["call", "map", ["fn", ["x"], ["*", "x", 2]], ["array", 1, 2, 3]],
+      main: ["call", ["var", "map"], ["fn", ["x"], ["*", ["var", "x"], 2]], ["array", 1, 2, 3]],
     };
     // No resolver provided — lib:std is composed in automatically
     const result = await evaluateModuleAsync(module);
@@ -82,7 +82,7 @@ describe("evaluateModuleAsync", () => {
         { from: "local:constants", import: ["ten"] },
         { from: "lib:std", import: ["identity"] },
       ],
-      main: ["call", "identity", "ten"],
+      main: ["call", ["var", "identity"], ["var", "ten"]],
     };
     const result = await evaluateModuleAsync(module, { resolver: customResolver });
     expect(result.ok).toBe(true);
@@ -95,7 +95,7 @@ describe("evaluateModuleAsync", () => {
     const asyncResolver = async (_path: string): Promise<Module | null> => null;
     const module: Module = {
       imports: [{ from: "missing:mod", import: ["foo"] }],
-      main: "foo",
+      main: ["var", "foo"],
     };
     const result = await evaluateModuleAsync(module, { resolver: asyncResolver });
     expect(result.ok).toBe(false);
@@ -110,12 +110,12 @@ describe("evaluateModuleAsync", () => {
     const modA: Module = {
       imports: [{ from: "local:B", import: ["b"] }],
       exports: ["a"],
-      main: ["let", [["a", ["+", "b", 1]]], 0],
+      main: ["let", [["a", ["+", ["var", "b"], 1]]], 0],
     };
     const modB: Module = {
       imports: [{ from: "local:A", import: ["a"] }],
       exports: ["b"],
-      main: ["let", [["b", ["+", "a", 1]]], 0],
+      main: ["let", [["b", ["+", ["var", "a"], 1]]], 0],
     };
     const asyncResolver = async (path: string): Promise<Module | null> => {
       if (path === "local:A") return modA;
@@ -136,7 +136,7 @@ describe("evaluateModuleAsync", () => {
     };
     const modB: Module = {
       imports: [{ from: "local:c", import: ["cVal"] }],
-      main: ["let", [["bVal", ["*", "cVal", 2]]], null],
+      main: ["let", [["bVal", ["*", ["var", "cVal"], 2]]], null],
       exports: ["bVal"],
     };
     const asyncResolver = async (path: string): Promise<Module | null> => {
@@ -148,7 +148,7 @@ describe("evaluateModuleAsync", () => {
     };
     const module: Module = {
       imports: [{ from: "local:b", import: ["bVal"] }],
-      main: ["*", "bVal", 3],
+      main: ["*", ["var", "bVal"], 3],
     };
     const result = await evaluateModuleAsync(module, { resolver: asyncResolver });
     expect(result).toEqual({ ok: true, value: int(600) }); // 100 * 2 * 3
@@ -165,7 +165,7 @@ describe("evaluateModuleAsync", () => {
     );
     const module: Module = {
       imports: [{ from: "local:a", import: ["x"] }],
-      main: "x",
+      main: ["var", "x"],
     };
     const result = await evaluateModuleAsync(module, { resolver });
     expect(result).toEqual({ ok: true, value: int(42) });

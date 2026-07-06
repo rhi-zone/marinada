@@ -31,6 +31,16 @@ function lit(v: unknown): Expr {
   return ["__lit", v as Expr];
 }
 
+/** True if `e` is the variable reference `["var", name]` for the given `name`. */
+function isVarNamed(e: Expr, name: string): boolean {
+  return Array.isArray(e) && e.length === 2 && e[0] === "var" && e[1] === name;
+}
+
+/** Build a variable reference node. */
+function mkVar(name: string): Expr {
+  return ["var", name];
+}
+
 /** Lift any constant-shaped expression to its runtime JS value, if possible.
  * Returns { ok: true, value } or { ok: false }. Distinct from `isLit` because
  * the AST atoms `null`, booleans, and numbers are also constants. */
@@ -39,6 +49,7 @@ type Const = { ok: true; value: unknown } | { ok: false };
 function asConst(e: Expr): Const {
   if (e === null) return { ok: true, value: null };
   if (typeof e === "boolean") return { ok: true, value: e };
+  if (typeof e === "string") return { ok: true, value: e }; // bare string literal
   if (typeof e === "number") {
     if (Number.isInteger(e) && !Object.is(e, -0)) {
       return { ok: true, value: BigInt(e) };
@@ -97,12 +108,14 @@ function paramNames(params: Expr): string[] {
 
 /** Whether `name` appears free (i.e. as a variable reference) in `expr`. */
 function freeIn(name: string, expr: Expr): boolean {
-  if (typeof expr === "string") return expr === name;
+  if (typeof expr === "string") return false; // bare string is a literal
   if (!Array.isArray(expr) || expr.length === 0) return false;
   const op = expr[0];
   if (typeof op !== "string") return expr.some((e) => freeIn(name, e as Expr));
 
   switch (op) {
+    case "var":
+      return expr[1] === name;
     case "__lit":
       return false;
     case "fn":
@@ -189,11 +202,13 @@ function freeIn(name: string, expr: Expr): boolean {
  * Used to decide if a dead binding's value can be safely dropped. */
 function hasEffects(expr: Expr): boolean {
   if (expr === null || typeof expr === "boolean" || typeof expr === "number") return false;
-  if (typeof expr === "string") return false; // bare var ref — no effect
+  if (typeof expr === "string") return false; // bare string literal — no effect
   if (!Array.isArray(expr) || expr.length === 0) return false;
   const op = expr[0];
   if (typeof op !== "string") return true;
   switch (op) {
+    case "var":
+      return false; // variable reference — no effect
     case "perform":
     case "handle":
     case "call":
@@ -228,7 +243,7 @@ function hasEffects(expr: Expr): boolean {
 
 /** Substitute `name` → `value` inside `expr`. Respects shadowing. */
 function substitute(expr: Expr, name: string, value: Expr): Expr {
-  if (typeof expr === "string") return expr === name ? value : expr;
+  if (typeof expr === "string") return expr; // bare string is a literal
   if (!Array.isArray(expr) || expr.length === 0) return expr;
   const op = expr[0];
   if (typeof op !== "string") {
@@ -236,6 +251,8 @@ function substitute(expr: Expr, name: string, value: Expr): Expr {
   }
 
   switch (op) {
+    case "var":
+      return expr[1] === name ? value : expr;
     case "__lit":
       return expr;
     case "fn":
@@ -1388,7 +1405,7 @@ export function optimize(expr: Expr, rules: RewriteRule[], typeInfo?: TypeInfo):
 
 /** Count free references to `name` in `expr`. Respects shadowing. */
 function countFreeRefs(name: string, expr: Expr): number {
-  if (typeof expr === "string") return expr === name ? 1 : 0;
+  if (typeof expr === "string") return 0; // bare string is a literal
   if (!Array.isArray(expr) || expr.length === 0) return 0;
   const op = expr[0];
   if (typeof op !== "string") {
@@ -1397,6 +1414,8 @@ function countFreeRefs(name: string, expr: Expr): number {
     return n;
   }
   switch (op) {
+    case "var":
+      return expr[1] === name ? 1 : 0;
     case "__lit":
       return 0;
     case "fn":
@@ -1479,7 +1498,7 @@ function checkRecCallShape(
   requireTailOnly: boolean,
   inTail: boolean,
 ): boolean {
-  if (typeof expr === "string") return expr !== name;
+  if (typeof expr === "string") return true; // bare string is a literal
   if (!Array.isArray(expr) || expr.length === 0) return true;
   const op = expr[0];
   if (typeof op !== "string") {
@@ -1489,11 +1508,14 @@ function checkRecCallShape(
     return true;
   }
   switch (op) {
+    case "var":
+      // A reference to `name` outside call-head position defeats TCO.
+      return expr[1] !== name;
     case "__lit":
       return true;
     case "call": {
       const head = expr[1];
-      if (head === name) {
+      if (isVarNamed(head as Expr, name)) {
         if (requireTailOnly && !inTail) return false;
         if (expr.length - 2 !== arity) return false;
         for (let i = 2; i < expr.length; i++) {
@@ -1625,7 +1647,7 @@ function replaceTailCallsWithContinue(expr: Expr, name: string, inTail: boolean)
       return expr;
     case "call": {
       const head = expr[1];
-      if (head === name && inTail) {
+      if (isVarNamed(head as Expr, name) && inTail) {
         const newArgs = expr
           .slice(2)
           .map((a) => replaceTailCallsWithContinue(a as Expr, name, false));
@@ -1766,7 +1788,7 @@ function replaceCallsWithLoop(expr: Expr, name: string, makeLoop: (args: Expr[])
     return expr.map((e) => replaceCallsWithLoop(e as Expr, name, makeLoop)) as Expr;
   }
   if (op === "__lit") return expr;
-  if (op === "call" && expr[1] === name) {
+  if (op === "call" && isVarNamed(expr[1] as Expr, name)) {
     const args = expr.slice(2).map((a) => replaceCallsWithLoop(a as Expr, name, makeLoop));
     return makeLoop(args);
   }
@@ -1882,7 +1904,7 @@ function tryTcoLetrec(expr: Expr): Expr | null {
   if (countFreeRefs(name, transformedBody) !== 0) return null;
 
   const makeLoop = (args: Expr[]): Expr => {
-    if (args.length !== arity) return ["call", name, ...args];
+    if (args.length !== arity) return ["call", mkVar(name), ...args];
     return ["__loop", params as Expr, args as Expr, transformedBody];
   };
 
@@ -2031,10 +2053,7 @@ function countUses(name: string, expr: Expr): { calls: number; otherUses: number
   let calls = 0;
   let otherUses = 0;
   function visit(e: Expr, asCallee: boolean): void {
-    if (typeof e === "string") {
-      if (e === name && !asCallee) otherUses++;
-      return;
-    }
+    if (typeof e === "string") return; // bare string is a literal
     if (!Array.isArray(e) || e.length === 0) return;
     const op = e[0];
     if (typeof op !== "string") {
@@ -2042,6 +2061,10 @@ function countUses(name: string, expr: Expr): { calls: number; otherUses: number
       return;
     }
     switch (op) {
+      case "var":
+        // A reference to `name` outside call-head position is a non-call use.
+        if (e[1] === name && !asCallee) otherUses++;
+        return;
       case "__lit":
         return;
       case "fn":
@@ -2105,7 +2128,7 @@ function countUses(name: string, expr: Expr): { calls: number; otherUses: number
         // First arg is the callee.
         if (e.length >= 2) {
           const callee = e[1];
-          if (typeof callee === "string" && callee === name) {
+          if (isVarNamed(callee as Expr, name)) {
             calls++;
           } else {
             visit(callee as Expr, false);
@@ -2177,10 +2200,7 @@ function collectAllNames(expr: Expr, out: Set<string>): void {
 /** Alpha-rename all bound variables in `expr` to fresh names not in `taken`.
  * Free variables are left alone. Used before substitution to prevent capture. */
 function alphaRename(expr: Expr, taken: Set<string>, env: Map<string, string>): Expr {
-  if (typeof expr === "string") {
-    const r = env.get(expr);
-    return r === undefined ? expr : r;
-  }
+  if (typeof expr === "string") return expr; // bare string is a literal
   if (!Array.isArray(expr) || expr.length === 0) return expr;
   const op = expr[0];
   if (typeof op !== "string") {
@@ -2188,6 +2208,12 @@ function alphaRename(expr: Expr, taken: Set<string>, env: Map<string, string>): 
   }
 
   switch (op) {
+    case "var": {
+      const nm = expr[1];
+      if (typeof nm !== "string") return expr;
+      const r = env.get(nm);
+      return r === undefined ? expr : ["var", r];
+    }
     case "__lit":
       return expr;
     case "fn":
@@ -2551,7 +2577,7 @@ function replaceCall(expr: Expr, name: string, fn: Expr): Expr | null {
         return ["letrec", newBindings as Expr, go(e[2] as Expr)];
       }
       case "call": {
-        if (e.length >= 2 && e[1] === name) {
+        if (e.length >= 2 && isVarNamed(e[1] as Expr, name)) {
           const args = e.slice(2) as Expr[];
           // Recurse into args first (they may contain unrelated work).
           const argsGo = args.map(go);
@@ -2610,8 +2636,8 @@ function isEmptyArrayInit(e: Expr): boolean {
 /** Match `["+", x, 1]` or `["+", 1, x]` returning `x` if so. */
 function matchIncrement(e: Expr, varName: string): boolean {
   if (!Array.isArray(e) || e.length !== 3 || e[0] !== "+") return false;
-  if (e[1] === varName && isOne(e[2] as Expr)) return true;
-  if (e[2] === varName && isOne(e[1] as Expr)) return true;
+  if (isVarNamed(e[1] as Expr, varName) && isOne(e[2] as Expr)) return true;
+  if (isVarNamed(e[2] as Expr, varName) && isOne(e[1] as Expr)) return true;
   return false;
 }
 
@@ -2619,16 +2645,20 @@ function matchIncrement(e: Expr, varName: string): boolean {
 function matchExhaustionTest(e: Expr, iName: string, xsName: string): boolean {
   if (!Array.isArray(e) || e.length !== 3 || e[0] !== "==") return false;
   const isCount = (x: Expr): boolean =>
-    Array.isArray(x) && x.length === 2 && x[0] === "count" && x[1] === xsName;
-  if (e[1] === iName && isCount(e[2] as Expr)) return true;
-  if (e[2] === iName && isCount(e[1] as Expr)) return true;
+    Array.isArray(x) && x.length === 2 && x[0] === "count" && isVarNamed(x[1] as Expr, xsName);
+  if (isVarNamed(e[1] as Expr, iName) && isCount(e[2] as Expr)) return true;
+  if (isVarNamed(e[2] as Expr, iName) && isCount(e[1] as Expr)) return true;
   return false;
 }
 
 /** Match `["array-get", XS, I]`. */
 function matchArrayGet(e: Expr, xsName: string, iName: string): boolean {
   return (
-    Array.isArray(e) && e.length === 3 && e[0] === "array-get" && e[1] === xsName && e[2] === iName
+    Array.isArray(e) &&
+    e.length === 3 &&
+    e[0] === "array-get" &&
+    isVarNamed(e[1] as Expr, xsName) &&
+    isVarNamed(e[2] as Expr, iName)
   );
 }
 
@@ -2693,20 +2723,20 @@ function matchArrayMap(loop: Expr[]): Expr | null {
   const body = loop[3];
   if (!Array.isArray(body) || body.length !== 4 || body[0] !== "if") return null;
   if (!matchExhaustionTest(body[1] as Expr, h.iName, h.xsName)) return null;
-  if (body[2] !== h.accName) return null;
+  if (!isVarNamed(body[2] as Expr, h.accName)) return null;
   const cont = body[3];
   if (!Array.isArray(cont) || cont[0] !== "__continue" || cont.length !== 5) return null;
   // F, XS, newAcc, i+1
-  if (cont[1] !== h.fName) return null;
-  if (cont[2] !== h.xsName) return null;
+  if (!isVarNamed(cont[1] as Expr, h.fName)) return null;
+  if (!isVarNamed(cont[2] as Expr, h.xsName)) return null;
   if (!matchIncrement(cont[4] as Expr, h.iName)) return null;
   const newAcc = cont[3];
   if (!Array.isArray(newAcc) || newAcc.length !== 3 || newAcc[0] !== "array-push") return null;
-  if (newAcc[1] !== h.accName) return null;
+  if (!isVarNamed(newAcc[1] as Expr, h.accName)) return null;
   // pushed value: ["call", F, ["array-get", XS, I]]
   const pushed = newAcc[2];
   if (!Array.isArray(pushed) || pushed.length !== 3 || pushed[0] !== "call") return null;
-  if (pushed[1] !== h.fName) return null;
+  if (!isVarNamed(pushed[1] as Expr, h.fName)) return null;
   if (!matchArrayGet(pushed[2] as Expr, h.xsName, h.iName)) return null;
 
   return ["__native", "array_map", h.xsInit, h.fInit];
@@ -2727,7 +2757,7 @@ function matchArrayFilter(loop: Expr[]): Expr | null {
   const body = loop[3];
   if (!Array.isArray(body) || body.length !== 4 || body[0] !== "if") return null;
   if (!matchExhaustionTest(body[1] as Expr, h.iName, h.xsName)) return null;
-  if (body[2] !== h.accName) return null;
+  if (!isVarNamed(body[2] as Expr, h.accName)) return null;
   const inner = body[3];
   // Either the "let item = array-get; if (f item) ..." shape or a direct
   // shape that inlines the item access. Accept both.
@@ -2746,8 +2776,8 @@ function matchArrayFilter(loop: Expr[]): Expr | null {
     if (!Array.isArray(ifExpr) || ifExpr.length !== 4 || ifExpr[0] !== "if") return null;
     const predCall = ifExpr[1];
     if (!Array.isArray(predCall) || predCall.length !== 3 || predCall[0] !== "call") return null;
-    if (predCall[1] !== h.fName) return null;
-    if (predCall[2] !== itemName) return null;
+    if (!isVarNamed(predCall[1] as Expr, h.fName)) return null;
+    if (!isVarNamed(predCall[2] as Expr, itemName)) return null;
     predExpr = itemName;
     keepCont = ifExpr[2] as Expr;
     dropCont = ifExpr[3] as Expr;
@@ -2756,18 +2786,20 @@ function matchArrayFilter(loop: Expr[]): Expr | null {
     if (!Array.isArray(keepCont) || keepCont[0] !== "__continue" || keepCont.length !== 5) {
       return null;
     }
-    if (keepCont[1] !== h.fName || keepCont[2] !== h.xsName) return null;
+    if (!isVarNamed(keepCont[1] as Expr, h.fName) || !isVarNamed(keepCont[2] as Expr, h.xsName))
+      return null;
     if (!matchIncrement(keepCont[4] as Expr, h.iName)) return null;
     const newAcc = keepCont[3];
     if (!Array.isArray(newAcc) || newAcc.length !== 3 || newAcc[0] !== "array-push") return null;
-    if (newAcc[1] !== h.accName) return null;
-    if (newAcc[2] !== itemName) return null;
+    if (!isVarNamed(newAcc[1] as Expr, h.accName)) return null;
+    if (!isVarNamed(newAcc[2] as Expr, itemName)) return null;
     // Verify drop-continue
     if (!Array.isArray(dropCont) || dropCont[0] !== "__continue" || dropCont.length !== 5) {
       return null;
     }
-    if (dropCont[1] !== h.fName || dropCont[2] !== h.xsName) return null;
-    if (dropCont[3] !== h.accName) return null;
+    if (!isVarNamed(dropCont[1] as Expr, h.fName) || !isVarNamed(dropCont[2] as Expr, h.xsName))
+      return null;
+    if (!isVarNamed(dropCont[3] as Expr, h.accName)) return null;
     if (!matchIncrement(dropCont[4] as Expr, h.iName)) return null;
     return ["__native", "array_filter", h.xsInit, h.fInit];
   }
@@ -2788,15 +2820,15 @@ function matchArrayReduce(loop: Expr[]): Expr | null {
   const body = loop[3];
   if (!Array.isArray(body) || body.length !== 4 || body[0] !== "if") return null;
   if (!matchExhaustionTest(body[1] as Expr, h.iName, h.xsName)) return null;
-  if (body[2] !== h.accName) return null;
+  if (!isVarNamed(body[2] as Expr, h.accName)) return null;
   const cont = body[3];
   if (!Array.isArray(cont) || cont[0] !== "__continue" || cont.length !== 5) return null;
-  if (cont[1] !== h.fName || cont[2] !== h.xsName) return null;
+  if (!isVarNamed(cont[1] as Expr, h.fName) || !isVarNamed(cont[2] as Expr, h.xsName)) return null;
   if (!matchIncrement(cont[4] as Expr, h.iName)) return null;
   const newAcc = cont[3];
   if (!Array.isArray(newAcc) || newAcc.length !== 4 || newAcc[0] !== "call") return null;
-  if (newAcc[1] !== h.fName) return null;
-  if (newAcc[2] !== h.accName) return null;
+  if (!isVarNamed(newAcc[1] as Expr, h.fName)) return null;
+  if (!isVarNamed(newAcc[2] as Expr, h.accName)) return null;
   if (!matchArrayGet(newAcc[3] as Expr, h.xsName, h.iName)) return null;
   // For reduce, the natives table signature is (xs, f, init).
   return ["__native", "array_reduce", h.xsInit, h.fInit, h.accInit];
@@ -2903,7 +2935,7 @@ function makeCompose(g: Expr, f: Expr): Expr {
   collectAllNames(g, taken);
   collectAllNames(f, taken);
   const x = freshName("__x", taken);
-  return ["fn", [x], ["call", g, ["call", f, x]]];
+  return ["fn", [x], ["call", g, ["call", f, mkVar(x)]]];
 }
 
 /** Build the combined-predicate expression for filter-after-filter:
@@ -2914,7 +2946,7 @@ function makeAndPred(pred1: Expr, pred2: Expr): Expr {
   collectAllNames(pred1, taken);
   collectAllNames(pred2, taken);
   const x = freshName("__x", taken);
-  return ["fn", [x], ["and", ["call", pred1, x], ["call", pred2, x]]];
+  return ["fn", [x], ["and", ["call", pred1, mkVar(x)], ["call", pred2, mkVar(x)]]];
 }
 
 /** Check whether a function-typed value at the given path can be invoked

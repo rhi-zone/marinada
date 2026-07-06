@@ -34,11 +34,18 @@ describe("evaluateModule", () => {
     expect(result).toEqual({ ok: true, value: NULL });
   });
 
-  it("bare string main fails as undefined variable (strings are variable references)", () => {
+  it("bare string main is a string literal", () => {
     const module: Module = {
       main: "hello",
     };
-    // bare string = variable lookup; undefined var is an error
+    const result = evaluateModule(module);
+    expect(result).toMatchObject({ ok: true, value: { kind: "string", value: "hello" } });
+  });
+
+  it('["var", name] main fails when the variable is undefined', () => {
+    const module: Module = {
+      main: ["var", "hello"],
+    };
     const result = evaluateModule(module);
     expect(result).toMatchObject({ ok: false });
   });
@@ -172,11 +179,11 @@ describe("evaluateModule", () => {
         ["Circle", 3.5],
         [
           ["Circle", "r"],
-          ["*", "r", "r"],
+          ["*", ["var", "r"], ["var", "r"]],
         ],
         [
           ["Rect", "w", "h"],
-          ["*", "w", "h"],
+          ["*", ["var", "w"], ["var", "h"]],
         ],
       ],
     };
@@ -205,7 +212,7 @@ describe("typecheckModule", () => {
 
   it("reports error for undefined variable in main", () => {
     const module: Module = {
-      main: "unknownVar",
+      main: ["var", "unknownVar"],
     };
     const result = typecheckModule(module);
     expect(result).toMatchObject({ ok: false });
@@ -304,7 +311,7 @@ describe("typecheckModule", () => {
   it("reports type error in main even with valid imports", () => {
     const module: Module = {
       imports: [{ from: "lib:std", import: ["None"] }],
-      main: ["+", "notANumber", 1],
+      main: ["+", ["var", "notANumber"], 1],
     };
     const result = typecheckModule(module);
     // "notANumber" is an undefined variable (not in env), which produces UNDEFINED_VAR not TYPE_MISMATCH
@@ -352,7 +359,7 @@ describe("evaluateModule with ModuleResolver", () => {
     };
     const root: Module = {
       imports: [{ from: "local:./dep.json", import: ["x"] }],
-      main: ["+", "x", 1],
+      main: ["+", ["var", "x"], 1],
     };
     const result = evaluateModule(root, {
       resolver: (from) => (from === "local:./dep.json" ? dep : null),
@@ -390,19 +397,19 @@ describe("evaluateModule with ModuleResolver", () => {
     const B: Module = {
       imports: [{ from: "local:D", import: ["d"] }],
       exports: ["b"],
-      main: ["let", [["b", ["+", "d", 1]]], 0],
+      main: ["let", [["b", ["+", ["var", "d"], 1]]], 0],
     };
     const C: Module = {
       imports: [{ from: "local:D", import: ["d"] }],
       exports: ["c"],
-      main: ["let", [["c", ["+", "d", 2]]], 0],
+      main: ["let", [["c", ["+", ["var", "d"], 2]]], 0],
     };
     const A: Module = {
       imports: [
         { from: "local:B", import: ["b"] },
         { from: "local:C", import: ["c"] },
       ],
-      main: ["+", "b", "c"],
+      main: ["+", ["var", "b"], ["var", "c"]],
     };
     const result = evaluateModule(A, {
       resolver: (from) => {
@@ -445,7 +452,7 @@ describe("typecheckModule with ModuleResolver", () => {
     };
     const root: Module = {
       imports: [{ from: "local:dep", import: ["x"] }],
-      main: ["+", "x", 1],
+      main: ["+", ["var", "x"], 1],
     };
     const result = typecheckModule(root, { resolver: () => dep });
     expect(result).toMatchObject({ ok: true, type: { kind: "int" } });
@@ -460,7 +467,7 @@ describe("typecheckModule with ModuleResolver", () => {
     };
     const root: Module = {
       imports: [{ from: "local:dep", import: ["b"] }],
-      main: ["+", "b", 1],
+      main: ["+", ["var", "b"], 1],
     };
     const result = typecheckModule(root, { resolver: () => dep });
     expect(result).toMatchObject({ ok: false });
@@ -473,7 +480,7 @@ describe("typecheckModule with ModuleResolver", () => {
     const root: Module = {
       imports: [{ from: "local:missing", import: ["x"] }],
       // x is unknown — arithmetic on unknown is allowed in gradual mode.
-      main: ["+", "x", 1],
+      main: ["+", ["var", "x"], 1],
     };
     const result = typecheckModule(root, { resolver: () => null });
     expect(result).toMatchObject({ ok: false });
@@ -535,12 +542,17 @@ describe("typecheckModule — polymorphic imports", () => {
     // the same expression — both call sites must typecheck independently.
     const dep: Module = {
       exports: ["id"],
-      main: ["let", [["id", ["fn", ["x"], "x"]]], 0],
+      main: ["let", [["id", ["fn", ["x"], ["var", "x"]]]], 0],
     };
     const root: Module = {
       imports: [{ from: "local:dep", import: ["id"] }],
       // Use id at int and bool, then reduce to int.
-      main: ["if", ["call", "id", true], ["call", "id", 1], ["call", "id", 2]],
+      main: [
+        "if",
+        ["call", ["var", "id"], true],
+        ["call", ["var", "id"], 1],
+        ["call", ["var", "id"], 2],
+      ],
     };
     const result = typecheckModule(root, { resolver: () => dep });
     expect(result).toMatchObject({ ok: true, type: { kind: "int" } });
@@ -576,7 +588,7 @@ describe("typecheckModule — exports map completeness", () => {
     // silently producing a missing entry in the exports map.
     const dep: Module = {
       exports: ["inner"],
-      main: ["let", [["x", ["let", [["inner", 1]], "inner"]]], "x"],
+      main: ["let", [["x", ["let", [["inner", 1]], ["var", "inner"]]]], ["var", "x"]],
     };
     const result = typecheckModule(dep);
     expect(result).toMatchObject({ ok: false });
@@ -595,12 +607,12 @@ describe("typecheckModule — cycle handling", () => {
     const A: Module = {
       imports: [{ from: "local:B", import: ["g"] }],
       exports: ["f"],
-      main: ["let", [["f", ["fn", ["n"], ["call", "g", "n"]]]], 0],
+      main: ["let", [["f", ["fn", ["n"], ["call", ["var", "g"], ["var", "n"]]]]], 0],
     };
     const B: Module = {
       imports: [{ from: "local:A", import: ["f"] }],
       exports: ["g"],
-      main: ["let", [["g", ["fn", ["n"], ["+", "n", 1]]]], 0],
+      main: ["let", [["g", ["fn", ["n"], ["+", ["var", "n"], 1]]]], 0],
     };
     const result = typecheckModule(A, {
       resolver: (from) => (from === "local:A" ? A : from === "local:B" ? B : null),
@@ -615,7 +627,7 @@ describe("typecheckModule — cycle handling", () => {
     const A: Module = {
       imports: [{ from: "local:B", import: ["b"] }],
       exports: ["a"],
-      main: ["let", [["a", ["+", "b", 1]]], 0],
+      main: ["let", [["a", ["+", ["var", "b"], 1]]], 0],
     };
     const B: Module = {
       imports: [{ from: "local:A", import: ["a"] }],
@@ -635,17 +647,17 @@ describe("typecheckModule — cycle handling", () => {
     const A: Module = {
       imports: [{ from: "local:B", import: ["b"] }],
       exports: ["a"],
-      main: ["let", [["a", ["fn", ["n"], ["call", "b", "n"]]]], 0],
+      main: ["let", [["a", ["fn", ["n"], ["call", ["var", "b"], ["var", "n"]]]]], 0],
     };
     const B: Module = {
       imports: [{ from: "local:C", import: ["c"] }],
       exports: ["b"],
-      main: ["let", [["b", ["fn", ["n"], ["call", "c", "n"]]]], 0],
+      main: ["let", [["b", ["fn", ["n"], ["call", ["var", "c"], ["var", "n"]]]]], 0],
     };
     const C: Module = {
       imports: [{ from: "local:A", import: ["a"] }],
       exports: ["c"],
-      main: ["let", [["c", ["fn", ["n"], ["+", "n", 1]]]], 0],
+      main: ["let", [["c", ["fn", ["n"], ["+", ["var", "n"], 1]]]], 0],
     };
     const result = typecheckModule(A, {
       resolver: (from) =>
@@ -658,7 +670,7 @@ describe("typecheckModule — cycle handling", () => {
     const A: Module = {
       imports: [{ from: "local:A", import: ["g"] }],
       exports: ["g"],
-      main: ["let", [["g", ["fn", ["n"], ["+", "n", 1]]]], 0],
+      main: ["let", [["g", ["fn", ["n"], ["+", ["var", "n"], 1]]]], 0],
     };
     const result = typecheckModule(A, { resolver: () => A });
     expect(result.ok).toBe(true);
@@ -674,8 +686,17 @@ describe("evaluateModule — cycle handling", () => {
       exports: ["f"],
       main: [
         "let",
-        [["f", ["fn", ["n"], ["if", ["<=", "n", 0], 0, ["call", "g", ["-", "n", 1]]]]]],
-        ["call", "f", 3],
+        [
+          [
+            "f",
+            [
+              "fn",
+              ["n"],
+              ["if", ["<=", ["var", "n"], 0], 0, ["call", ["var", "g"], ["-", ["var", "n"], 1]]],
+            ],
+          ],
+        ],
+        ["call", ["var", "f"], 3],
       ],
     };
     const B: Module = {
@@ -683,7 +704,16 @@ describe("evaluateModule — cycle handling", () => {
       exports: ["g"],
       main: [
         "let",
-        [["g", ["fn", ["n"], ["if", ["<=", "n", 0], 1, ["call", "f", ["-", "n", 1]]]]]],
+        [
+          [
+            "g",
+            [
+              "fn",
+              ["n"],
+              ["if", ["<=", ["var", "n"], 0], 1, ["call", ["var", "f"], ["-", ["var", "n"], 1]]],
+            ],
+          ],
+        ],
         0,
       ],
     };
@@ -701,12 +731,12 @@ describe("evaluateModule — cycle handling", () => {
     const A: Module = {
       imports: [{ from: "local:B", import: ["b"] }],
       exports: ["a"],
-      main: ["let", [["a", ["+", "b", 1]]], 0],
+      main: ["let", [["a", ["+", ["var", "b"], 1]]], 0],
     };
     const B: Module = {
       imports: [{ from: "local:A", import: ["a"] }],
       exports: ["b"],
-      main: ["let", [["b", ["+", "a", 1]]], 0],
+      main: ["let", [["b", ["+", ["var", "a"], 1]]], 0],
     };
     const result = evaluateModule(A, {
       resolver: (from) => (from === "local:A" ? A : from === "local:B" ? B : null),

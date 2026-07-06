@@ -28,8 +28,14 @@ describe("algebraic effects", () => {
     const expr: Expr = [
       "handle",
       ["perform", "Greeting", 42],
-      [["Greeting", "msg", "k"], "msg"],
-      [["return", "x"], "x"],
+      [
+        ["Greeting", "msg", "k"],
+        ["var", "msg"],
+      ],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     expect(evaluate(expr)).toEqual(ok(int(42)));
   });
@@ -46,11 +52,23 @@ describe("algebraic effects", () => {
       [
         "handle",
         ["perform", "B", 99],
-        [["A", "v", "k"], "v"], // does not match "B"
-        [["return", "x"], "x"],
+        [
+          ["A", "v", "k"],
+          ["var", "v"],
+        ], // does not match "B"
+        [
+          ["return", "x"],
+          ["var", "x"],
+        ],
       ],
-      [["B", "v", "k"], "v"], // outer catches "B"
-      [["return", "x"], "x"],
+      [
+        ["B", "v", "k"],
+        ["var", "v"],
+      ], // outer catches "B"
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     expect(evaluate(expr)).toEqual(ok(int(99)));
   });
@@ -63,8 +81,14 @@ describe("algebraic effects", () => {
     const expr: Expr = [
       "handle",
       ["perform", "Abort", 42],
-      [["Abort", "val", "k"], "val"],
-      [["return", "x"], "x"],
+      [
+        ["Abort", "val", "k"],
+        ["var", "val"],
+      ],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     expect(evaluate(expr)).toEqual(ok(int(42)));
   });
@@ -79,9 +103,12 @@ describe("algebraic effects", () => {
       ["+", ["perform", "Ask", null], 5],
       [
         ["Ask", "_", "k"],
-        ["call", "k", 10],
+        ["call", ["var", "k"], 10],
       ],
-      [["return", "x"], "x"],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     expect(evaluate(expr)).toEqual(ok(int(15)));
   });
@@ -96,7 +123,7 @@ describe("algebraic effects", () => {
       ["do", ["perform", "Yield", 1], ["perform", "Yield", 2], ["perform", "Yield", 3]],
       [
         ["Yield", "v", "k"],
-        ["let", [["rest", ["call", "k", null]]], ["+", "v", "rest"]],
+        ["let", [["rest", ["call", ["var", "k"], null]]], ["+", ["var", "v"], ["var", "rest"]]],
       ],
       [["return", "_"], 0],
     ];
@@ -115,15 +142,21 @@ describe("algebraic effects", () => {
         ["do", ["perform", "Inner", 3], ["perform", "Outer", 7]],
         [
           ["Inner", "_", "k"],
-          ["call", "k", 10],
+          ["call", ["var", "k"], 10],
         ],
-        [["return", "x"], "x"],
+        [
+          ["return", "x"],
+          ["var", "x"],
+        ],
       ],
       [
         ["Outer", "_", "k"],
-        ["call", "k", 20],
+        ["call", ["var", "k"], 20],
       ],
-      [["return", "x"], "x"],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     // do returns last expr: perform "Outer" resumes with 20 → 20
     expect(evaluate(expr)).toEqual(ok(int(20)));
@@ -146,18 +179,22 @@ describe("algebraic effects", () => {
               ["n"],
               [
                 "if",
-                ["==", "n", 0],
+                ["==", ["var", "n"], 0],
                 null,
-                ["do", ["perform", "Yield", "n"], ["call", "countdown", ["-", "n", 1]]],
+                [
+                  "do",
+                  ["perform", "Yield", ["var", "n"]],
+                  ["call", ["var", "countdown"], ["-", ["var", "n"], 1]],
+                ],
               ],
             ],
           ],
         ],
-        ["call", "countdown", 3],
+        ["call", ["var", "countdown"], 3],
       ],
       [
         ["Yield", "v", "k"],
-        ["let", [["rest", ["call", "k", null]]], ["+", "v", "rest"]],
+        ["let", [["rest", ["call", ["var", "k"], null]]], ["+", ["var", "v"], ["var", "rest"]]],
       ],
       [["return", "_"], 0],
     ];
@@ -172,7 +209,7 @@ describe("algebraic effects", () => {
       ["+", 5, 5],
       [
         ["return", "x"],
-        ["*", "x", 2],
+        ["*", ["var", "x"], 2],
       ],
     ];
     expect(evaluate(expr)).toEqual(ok(int(20)));
@@ -193,9 +230,12 @@ describe("algebraic effects", () => {
       ["+", ["perform", "Get", null], 1],
       [
         ["Get", "_", "k"],
-        ["call", "k", 42],
+        ["call", ["var", "k"], 42],
       ],
-      [["return", "x"], "x"],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     // performs "Get", resumes with 42, do 42 + 1 = 43
     expect(evaluate(expr)).toEqual(ok(int(43)));
@@ -215,8 +255,14 @@ describe("algebraic effects", () => {
     const expr: Expr = [
       "handle",
       ["perform", "Emit", ["+", 3, 4]],
-      [["Emit", "v", "k"], "v"],
-      [["return", "x"], "x"],
+      [
+        ["Emit", "v", "k"],
+        ["var", "v"],
+      ],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     expect(evaluate(expr)).toEqual(ok(int(7)));
   });

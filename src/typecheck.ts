@@ -1029,12 +1029,8 @@ function _infer(expr: Expr, env: TypeEnv, ctx: Ctx): MType {
   if (typeof expr === "boolean") return BOOL;
   if (typeof expr === "number") return Number.isInteger(expr) ? INT : FLOAT;
   if (typeof expr === "string") {
-    const t = env.lookup(expr);
-    if (t === undefined) {
-      addError(ctx, "UNDEFINED_VAR", "undefined variable: " + expr);
-      return ctx.state.freshVar();
-    }
-    return instantiate(t, ctx.state);
+    // Bare strings in argument position are string literals.
+    return STRING;
   }
 
   const arr = expr as Expr[];
@@ -1049,6 +1045,21 @@ function _infer(expr: Expr, env: TypeEnv, ctx: Ctx): MType {
     return ctx.state.freshVar();
   }
   const op = opExpr;
+
+  if (op === "var") {
+    // ["var", name] — explicit variable reference.
+    if (arr.length !== 2 || typeof arr[1] !== "string") {
+      addError(ctx, "UNKNOWN_OP", "var requires exactly 1 bare string arg");
+      return ctx.state.freshVar();
+    }
+    const name = arr[1];
+    const t = env.lookup(name);
+    if (t === undefined) {
+      addError(ctx, "UNDEFINED_VAR", "undefined variable: " + name);
+      return ctx.state.freshVar();
+    }
+    return instantiate(t, ctx.state);
+  }
 
   if (isUpperCase(op)) {
     return inferVariantConstructor(op, arr, env, ctx);
@@ -3284,15 +3295,21 @@ function collectFreeLinearRefs(
   function scan(e: Expr, bound: Set<string>): void {
     if (e === null || typeof e === "boolean" || typeof e === "number") return;
     if (typeof e === "string") {
-      if (bound.has(e)) return;
-      const entry = lookupUsage(scope, e);
-      // Only collect explicit linear/affine captures — not capability-linear.
-      if (entry !== undefined && entry.explicit) found.set(entry, true);
+      // Bare strings are string literals, not references.
       return;
     }
     if (!Array.isArray(e) || e.length === 0) return;
     const head = e[0];
     if (typeof head !== "string") return;
+    if (head === "var") {
+      // ["var", name] — the variable use-site.
+      const name = e[1];
+      if (typeof name !== "string" || bound.has(name)) return;
+      const entry = lookupUsage(scope, name);
+      // Only collect explicit linear/affine captures — not capability-linear.
+      if (entry !== undefined && entry.explicit) found.set(entry, true);
+      return;
+    }
     // Track new binders introduced by let / letrec / fn / fn-once / match to
     // correctly exclude shadowed names.
     if (head === "let" && e.length === 3) {
@@ -3387,9 +3404,7 @@ function collectFreeLinearRefs(
 function walkLin(expr: Expr, scope: UsageScope, env: TypeEnv, ctx: LinCtx): void {
   if (expr === null || typeof expr === "boolean" || typeof expr === "number") return;
   if (typeof expr === "string") {
-    // Variable reference — increment the matching usage entry, if tracked.
-    const entry = lookupUsage(scope, expr);
-    if (entry !== undefined) entry.uses += 1;
+    // Bare strings are string literals, not references — inert for linearity.
     return;
   }
 
@@ -3397,6 +3412,16 @@ function walkLin(expr: Expr, scope: UsageScope, env: TypeEnv, ctx: LinCtx): void
   if (arr.length === 0) return;
   const op = arr[0];
   if (typeof op !== "string") return;
+
+  if (op === "var") {
+    // ["var", name] — the variable use-site.
+    const name = arr[1];
+    if (typeof name === "string") {
+      const entry = lookupUsage(scope, name);
+      if (entry !== undefined) entry.uses += 1;
+    }
+    return;
+  }
 
   // Variant constructors and unknown ops just recurse into children.
   if (isUpperCase(op)) {

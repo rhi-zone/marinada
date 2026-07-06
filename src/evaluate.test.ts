@@ -71,14 +71,18 @@ describe("atoms", () => {
     expect(evaluate(-0.5)).toEqual(ok(float(-0.5)));
   });
 
-  it("string in non-op position is a variable lookup", () => {
+  it("bare string in argument position is a string literal", () => {
+    expect(evaluate("hello")).toEqual(ok(str("hello")));
+  });
+
+  it('["var", name] looks up the variable', () => {
     const env = EMPTY_ENV.extend({ x: int(99) });
-    const r = evaluate("x", env);
+    const r = evaluate(["var", "x"], env);
     expect(r).toEqual(ok(int(99)));
   });
 
   it("undefined variable returns error", () => {
-    expect(evaluate("missing")).toEqual(err("UNDEFINED_VAR"));
+    expect(evaluate(["var", "missing"])).toEqual(err("UNDEFINED_VAR"));
   });
 });
 
@@ -123,7 +127,9 @@ describe("arithmetic", () => {
   });
 
   it("type error: arithmetic on non-number", () => {
-    expect(evaluate(["+", "x", 1], EMPTY_ENV.extend({ x: str("hi") }))).toEqual(err("TYPE_ERROR"));
+    expect(evaluate(["+", ["var", "x"], 1], EMPTY_ENV.extend({ x: str("hi") }))).toEqual(
+      err("TYPE_ERROR"),
+    );
   });
 
   it("arity error: wrong number of args", () => {
@@ -146,7 +152,10 @@ describe("comparison", () => {
 
   it("== strings", () => {
     expect(
-      evaluate(["==", "a", "b"], EMPTY_ENV.extend({ a: str("hello"), b: str("hello") })),
+      evaluate(
+        ["==", ["var", "a"], ["var", "b"]],
+        EMPTY_ENV.extend({ a: str("hello"), b: str("hello") }),
+      ),
     ).toEqual(ok(bool(true)));
   });
 
@@ -181,9 +190,9 @@ describe("comparison", () => {
   });
 
   it("< type error: non-number", () => {
-    expect(evaluate(["<", "a", "b"], EMPTY_ENV.extend({ a: str("x"), b: str("y") }))).toEqual(
-      err("TYPE_ERROR"),
-    );
+    expect(
+      evaluate(["<", ["var", "a"], ["var", "b"]], EMPTY_ENV.extend({ a: str("x"), b: str("y") })),
+    ).toEqual(err("TYPE_ERROR"));
   });
 });
 
@@ -241,7 +250,7 @@ describe("control flow", () => {
 
 describe("let", () => {
   it("basic let binding", () => {
-    expect(evaluate(["let", [["x", 5]], ["*", "x", "x"]])).toEqual(ok(int(25)));
+    expect(evaluate(["let", [["x", 5]], ["*", ["var", "x"], ["var", "x"]]])).toEqual(ok(int(25)));
   });
 
   it("multiple sequential bindings, later sees earlier", () => {
@@ -251,29 +260,38 @@ describe("let", () => {
         "let",
         [
           ["x", 10],
-          ["y", ["+", "x", 1]],
+          ["y", ["+", ["var", "x"], 1]],
         ],
-        "y",
+        ["var", "y"],
       ]),
     ).toEqual(ok(int(11)));
   });
 
   it("let binding shadows outer env", () => {
     const env = EMPTY_ENV.extend({ x: int(100) });
-    expect(evaluate(["let", [["x", 5]], "x"], env)).toEqual(ok(int(5)));
+    expect(evaluate(["let", [["x", 5]], ["var", "x"]], env)).toEqual(ok(int(5)));
   });
 
   it("let body can use binding", () => {
-    // String literals as values must be held in vars; " world" as a bare string
-    // is a var reference, so we supply it in the env.
+    // The bound values here are supplied via env-held variables referenced with
+    // ["var", ...]; a bare string would instead be a plain string literal.
     const env = EMPTY_ENV.extend({ helloStr: str("hello"), worldStr: str(" world") });
     expect(
-      evaluate(["let", [["greeting", "helloStr"]], ["concat", "greeting", "worldStr"]], env),
+      evaluate(
+        [
+          "let",
+          [["greeting", ["var", "helloStr"]]],
+          ["concat", ["var", "greeting"], ["var", "worldStr"]],
+        ],
+        env,
+      ),
     ).toEqual(ok(str("hello world")));
   });
 
   it("undefined var in let value returns error", () => {
-    expect(evaluate(["let", [["x", "missing"]], "x"])).toEqual(err("UNDEFINED_VAR"));
+    expect(evaluate(["let", [["x", ["var", "missing"]]], ["var", "x"]])).toEqual(
+      err("UNDEFINED_VAR"),
+    );
   });
 });
 
@@ -284,10 +302,19 @@ describe("letrec", () => {
       [
         [
           "fact",
-          ["fn", ["n"], ["if", ["==", "n", 0], 1, ["*", "n", ["call", "fact", ["-", "n", 1]]]]],
+          [
+            "fn",
+            ["n"],
+            [
+              "if",
+              ["==", ["var", "n"], 0],
+              1,
+              ["*", ["var", "n"], ["call", ["var", "fact"], ["-", ["var", "n"], 1]]],
+            ],
+          ],
         ],
       ],
-      ["call", "fact", 5],
+      ["call", ["var", "fact"], 5],
     ];
     expect(evaluate(fact)).toEqual(ok(int(120)));
   });
@@ -297,26 +324,50 @@ describe("letrec", () => {
     const expr: Expr = [
       "letrec",
       [
-        ["isEven", ["fn", ["n"], ["if", ["==", "n", 0], true, ["call", "isOdd", ["-", "n", 1]]]]],
-        ["isOdd", ["fn", ["n"], ["if", ["==", "n", 0], false, ["call", "isEven", ["-", "n", 1]]]]],
+        [
+          "isEven",
+          [
+            "fn",
+            ["n"],
+            [
+              "if",
+              ["==", ["var", "n"], 0],
+              true,
+              ["call", ["var", "isOdd"], ["-", ["var", "n"], 1]],
+            ],
+          ],
+        ],
+        [
+          "isOdd",
+          [
+            "fn",
+            ["n"],
+            [
+              "if",
+              ["==", ["var", "n"], 0],
+              false,
+              ["call", ["var", "isEven"], ["-", ["var", "n"], 1]],
+            ],
+          ],
+        ],
       ],
-      ["call", "isEven", 4],
+      ["call", ["var", "isEven"], 4],
     ];
     expect(evaluate(expr)).toEqual(ok(bool(true)));
   });
 });
 
 describe("get / set", () => {
-  // In Marinada, bare strings in non-op position are variable references.
-  // To pass a string key, the string must be held in a variable.
+  // A bare string key is a literal field name. These tests exercise DYNAMIC
+  // keys held in env variables, referenced with ["var", ...].
   it("get field from record via string key variable", () => {
-    const expr: Expr = ["get", "rec", "nameKey"];
+    const expr: Expr = ["get", ["var", "rec"], ["var", "nameKey"]];
     const env = EMPTY_ENV.extend({ rec: rec({ name: str("alice") }), nameKey: str("name") });
     expect(evaluate(expr, env)).toEqual(ok(str("alice")));
   });
 
   it("get missing field returns null", () => {
-    const expr: Expr = ["get", "rec", "missingKey"];
+    const expr: Expr = ["get", ["var", "rec"], ["var", "missingKey"]];
     const env = EMPTY_ENV.extend({
       rec: rec({ name: str("alice") }),
       missingKey: str("noSuchField"),
@@ -325,19 +376,19 @@ describe("get / set", () => {
   });
 
   it("get array element by int index literal", () => {
-    const expr: Expr = ["get", "a", 1];
+    const expr: Expr = ["get", ["var", "a"], 1];
     const env = EMPTY_ENV.extend({ a: arr(int(10), int(20), int(30)) });
     expect(evaluate(expr, env)).toEqual(ok(int(20)));
   });
 
   it("get out-of-bounds array returns null", () => {
-    const expr: Expr = ["get", "a", 5];
+    const expr: Expr = ["get", ["var", "a"], 5];
     const env = EMPTY_ENV.extend({ a: arr(int(1)) });
     expect(evaluate(expr, env)).toEqual(ok(NULL));
   });
 
   it("get type error: string key on array", () => {
-    const expr: Expr = ["get", "a", "notAnIndex"];
+    const expr: Expr = ["get", ["var", "a"], ["var", "notAnIndex"]];
     const env = EMPTY_ENV.extend({
       a: arr(int(1)),
       notAnIndex: str("bad"),
@@ -346,7 +397,7 @@ describe("get / set", () => {
   });
 
   it("set field on record returns new record", () => {
-    const expr: Expr = ["set", "rec", "ageKey", 30];
+    const expr: Expr = ["set", ["var", "rec"], ["var", "ageKey"], 30];
     const env = EMPTY_ENV.extend({ rec: rec({ name: str("bob") }), ageKey: str("age") });
     const result = evalOk(expr, env);
     expect(result.kind).toBe("record");
@@ -356,7 +407,7 @@ describe("get / set", () => {
   });
 
   it("set on array returns new array", () => {
-    const expr: Expr = ["set", "a", 1, 99];
+    const expr: Expr = ["set", ["var", "a"], 1, 99];
     const env = EMPTY_ENV.extend({ a: arr(int(0), int(1), int(2)) });
     const result = evalOk(expr, env);
     expect(result).toEqual(arr(int(0), int(99), int(2)));
@@ -368,7 +419,7 @@ describe("get / set", () => {
     // Path must be an array value — held in a variable
     const path = arr(str("inner"), str("z"));
     const env = EMPTY_ENV.extend({ obj: outer, path });
-    const expr: Expr = ["get-in", "obj", "path"];
+    const expr: Expr = ["get-in", ["var", "obj"], ["var", "path"]];
     expect(evaluate(expr, env)).toEqual(ok(int(42)));
   });
 
@@ -377,7 +428,7 @@ describe("get / set", () => {
     const outer = rec({ inner });
     const path = arr(str("inner"), str("z"));
     const env = EMPTY_ENV.extend({ obj: outer, path });
-    const expr: Expr = ["set-in", "obj", "path", 99];
+    const expr: Expr = ["set-in", ["var", "obj"], ["var", "path"], 99];
     const result = evalOk(expr, env);
     expect(result.kind).toBe("record");
     const newInner = (result as { kind: "record"; value: Map<string, Value> }).value.get("inner")!;
@@ -397,7 +448,7 @@ describe("type ops", () => {
   });
 
   it("is string true", () => {
-    expect(evaluate(["is", "string", "x"], EMPTY_ENV.extend({ x: str("hi") }))).toEqual(
+    expect(evaluate(["is", "string", ["var", "x"]], EMPTY_ENV.extend({ x: str("hi") }))).toEqual(
       ok(bool(true)),
     );
   });
@@ -422,19 +473,19 @@ describe("type ops", () => {
 describe("collections", () => {
   it("count array", () => {
     const env = EMPTY_ENV.extend({ nums: arr(int(1), int(2), int(3)) });
-    expect(evaluate(["count", "nums"], env)).toEqual(ok(int(3)));
+    expect(evaluate(["count", ["var", "nums"]], env)).toEqual(ok(int(3)));
   });
 
   it("count record", () => {
     const env = EMPTY_ENV.extend({ rec: rec({ a: int(1), b: int(2) }) });
-    expect(evaluate(["count", "rec"], env)).toEqual(ok(int(2)));
+    expect(evaluate(["count", ["var", "rec"]], env)).toEqual(ok(int(2)));
   });
 
   it("merge records, r2 overrides r1", () => {
     const r1 = rec({ a: int(1), b: int(2) });
     const r2 = rec({ b: int(99), c: int(3) });
     const env = EMPTY_ENV.extend({ r1, r2 });
-    const result = evalOk(["merge", "r1", "r2"], env);
+    const result = evalOk(["merge", ["var", "r1"], ["var", "r2"]], env);
     expect(result.kind).toBe("record");
     const m = (result as { kind: "record"; value: Map<string, Value> }).value;
     expect(m.get("a")).toEqual(int(1));
@@ -444,7 +495,7 @@ describe("collections", () => {
 
   it("keys returns array of strings", () => {
     const env = EMPTY_ENV.extend({ rec: rec({ a: int(1), b: int(2) }) });
-    const result = evalOk(["keys", "rec"], env);
+    const result = evalOk(["keys", ["var", "rec"]], env);
     expect(result.kind).toBe("array");
     const keys = (result as { kind: "array"; value: Value[] }).value.map(
       (v) => (v as { kind: "string"; value: string }).value,
@@ -454,7 +505,7 @@ describe("collections", () => {
 
   it("vals returns array of values", () => {
     const env = EMPTY_ENV.extend({ rec: rec({ x: int(10) }) });
-    const result = evalOk(["vals", "rec"], env);
+    const result = evalOk(["vals", ["var", "rec"]], env);
     expect(result).toEqual(arr(int(10)));
   });
 });
@@ -462,17 +513,19 @@ describe("collections", () => {
 describe("string ops", () => {
   it("concat strings", () => {
     const env = EMPTY_ENV.extend({ a: str("hello"), b: str(" world") });
-    expect(evaluate(["concat", "a", "b"], env)).toEqual(ok(str("hello world")));
+    expect(evaluate(["concat", ["var", "a"], ["var", "b"]], env)).toEqual(ok(str("hello world")));
   });
 
   it("concat multiple strings", () => {
     const env = EMPTY_ENV.extend({ a: str("a"), b: str("b"), c: str("c") });
-    expect(evaluate(["concat", "a", "b", "c"], env)).toEqual(ok(str("abc")));
+    expect(evaluate(["concat", ["var", "a"], ["var", "b"], ["var", "c"]], env)).toEqual(
+      ok(str("abc")),
+    );
   });
 
   it("slice string", () => {
     const env = EMPTY_ENV.extend({ s: str("hello world") });
-    expect(evaluate(["slice", "s", 0, 5], env)).toEqual(ok(str("hello")));
+    expect(evaluate(["slice", ["var", "s"], 0, 5], env)).toEqual(ok(str("hello")));
   });
 
   it("to-string int", () => {
@@ -493,30 +546,30 @@ describe("string ops", () => {
 
   it("parse-number integer string", () => {
     const env = EMPTY_ENV.extend({ s: str("42") });
-    expect(evaluate(["parse-number", "s"], env)).toEqual(ok(int(42)));
+    expect(evaluate(["parse-number", ["var", "s"]], env)).toEqual(ok(int(42)));
   });
 
   it("parse-number float string", () => {
     const env = EMPTY_ENV.extend({ s: str("3.14") });
-    const result = evalOk(["parse-number", "s"], env);
+    const result = evalOk(["parse-number", ["var", "s"]], env);
     expect(result.kind).toBe("float");
     expect((result as { kind: "float"; value: number }).value).toBeCloseTo(3.14);
   });
 
   it("parse-number invalid returns null", () => {
     const env = EMPTY_ENV.extend({ s: str("nope") });
-    expect(evaluate(["parse-number", "s"], env)).toEqual(ok(NULL));
+    expect(evaluate(["parse-number", ["var", "s"]], env)).toEqual(ok(NULL));
   });
 
   it("concat type error: non-string", () => {
     const env = EMPTY_ENV.extend({ a: str("hi"), b: int(5) });
-    expect(evaluate(["concat", "a", "b"], env)).toEqual(err("TYPE_ERROR"));
+    expect(evaluate(["concat", ["var", "a"], ["var", "b"]], env)).toEqual(err("TYPE_ERROR"));
   });
 });
 
 describe("fn and call", () => {
   it("create and call a function", () => {
-    const expr: Expr = ["call", ["fn", ["x", "y"], ["+", "x", "y"]], 3, 4];
+    const expr: Expr = ["call", ["fn", ["x", "y"], ["+", ["var", "x"], ["var", "y"]]], 3, 4];
     expect(evaluate(expr)).toEqual(ok(int(7)));
   });
 
@@ -526,31 +579,31 @@ describe("fn and call", () => {
       "let",
       [
         ["base", 10],
-        ["adder", ["fn", ["x"], ["+", "x", "base"]]],
+        ["adder", ["fn", ["x"], ["+", ["var", "x"], ["var", "base"]]]],
       ],
-      ["call", "adder", 5],
+      ["call", ["var", "adder"], 5],
     ];
     expect(evaluate(expr)).toEqual(ok(int(15)));
   });
 
   it("fn arity error", () => {
-    const expr: Expr = ["call", ["fn", ["x"], "x"], 1, 2];
+    const expr: Expr = ["call", ["fn", ["x"], ["var", "x"]], 1, 2];
     expect(evaluate(expr)).toEqual(err("ARITY_ERROR"));
   });
 
   it("call non-fn returns TYPE_ERROR", () => {
     const env = EMPTY_ENV.extend({ x: int(5) });
-    expect(evaluate(["call", "x"], env)).toEqual(err("TYPE_ERROR"));
+    expect(evaluate(["call", ["var", "x"]], env)).toEqual(err("TYPE_ERROR"));
   });
 
   it("fn with typed params (name only extracted)", () => {
-    const expr: Expr = ["call", ["fn", [["x", "int"]], ["*", "x", 2]], 7];
+    const expr: Expr = ["call", ["fn", [["x", "int"]], ["*", ["var", "x"], 2]], 7];
     expect(evaluate(expr)).toEqual(ok(int(14)));
   });
 
   it("fn-once evaluates identically to fn at runtime", () => {
     // fn-once is a linearity-only annotation; at runtime it behaves like fn.
-    const expr: Expr = ["call", ["fn-once", ["x", "y"], ["+", "x", "y"]], 3, 4];
+    const expr: Expr = ["call", ["fn-once", ["x", "y"], ["+", ["var", "x"], ["var", "y"]]], 3, 4];
     expect(evaluate(expr)).toEqual(ok(int(7)));
   });
 
@@ -559,9 +612,9 @@ describe("fn and call", () => {
       "let",
       [
         ["base", 10],
-        ["adder", ["fn-once", ["x"], ["+", "x", "base"]]],
+        ["adder", ["fn-once", ["x"], ["+", ["var", "x"], ["var", "base"]]]],
       ],
-      ["call", "adder", 5],
+      ["call", ["var", "adder"], 5],
     ];
     expect(evaluate(expr)).toEqual(ok(int(15)));
   });
@@ -580,14 +633,14 @@ describe("DU variants and match", () => {
     const env = EMPTY_ENV.extend({ shape: variant("Circle", float(1.0)) });
     const expr: Expr = [
       "match",
-      "shape",
+      ["var", "shape"],
       [
         ["Circle", "r"],
-        ["*", "r", "r"],
+        ["*", ["var", "r"], ["var", "r"]],
       ],
       [
         ["Rect", "w", "h"],
-        ["*", "w", "h"],
+        ["*", ["var", "w"], ["var", "h"]],
       ],
     ];
     const r = evalOk(expr, env);
@@ -599,14 +652,14 @@ describe("DU variants and match", () => {
     const env = EMPTY_ENV.extend({ shape: variant("Rect", float(3.0), float(4.0)) });
     const expr: Expr = [
       "match",
-      "shape",
+      ["var", "shape"],
       [
         ["Circle", "r"],
-        ["*", "r", "r"],
+        ["*", ["var", "r"], ["var", "r"]],
       ],
       [
         ["Rect", "w", "h"],
-        ["*", "w", "h"],
+        ["*", ["var", "w"], ["var", "h"]],
       ],
     ];
     const r = evalOk(expr, env);
@@ -616,13 +669,20 @@ describe("DU variants and match", () => {
 
   it("match zero-field variant", () => {
     const env = EMPTY_ENV.extend({ color: variant("Red") });
-    const expr: Expr = ["match", "color", [["Red"], 1], [["Green"], 2], [["Blue"], 3]];
+    const expr: Expr = ["match", ["var", "color"], [["Red"], 1], [["Green"], 2], [["Blue"], 3]];
     expect(evaluate(expr, env)).toEqual(ok(int(1)));
   });
 
   it("non-exhaustive match returns error", () => {
     const env = EMPTY_ENV.extend({ shape: variant("Triangle") });
-    const expr: Expr = ["match", "shape", [["Circle", "r"], "r"]];
+    const expr: Expr = [
+      "match",
+      ["var", "shape"],
+      [
+        ["Circle", "r"],
+        ["var", "r"],
+      ],
+    ];
     expect(evaluate(expr, env)).toEqual(err("NON_EXHAUSTIVE_MATCH"));
   });
 
@@ -630,7 +690,15 @@ describe("DU variants and match", () => {
     // option: Some(v) | None
     const some = variant("Some", int(42));
     const env = EMPTY_ENV.extend({ opt: some });
-    const expr: Expr = ["match", "opt", [["Some", "v"], "v"], [["None"], 0]];
+    const expr: Expr = [
+      "match",
+      ["var", "opt"],
+      [
+        ["Some", "v"],
+        ["var", "v"],
+      ],
+      [["None"], 0],
+    ];
     expect(evaluate(expr, env)).toEqual(ok(int(42)));
   });
 
@@ -653,17 +721,17 @@ describe("DU variants and match", () => {
             ["lst"],
             [
               "match",
-              "lst",
+              ["var", "lst"],
               [["Nil"], 0],
               [
                 ["Cons", "head", "tail"],
-                ["+", "head", ["call", "sum", "tail"]],
+                ["+", ["var", "head"], ["call", ["var", "sum"], ["var", "tail"]]],
               ],
             ],
           ],
         ],
       ],
-      ["call", "sum", "myList"],
+      ["call", ["var", "sum"], ["var", "myList"]],
     ];
     expect(evaluate(expr, env)).toEqual(ok(int(6)));
   });
@@ -674,28 +742,28 @@ describe("equality", () => {
     const r1 = rec({ a: int(1), b: str("x") });
     const r2 = rec({ a: int(1), b: str("x") });
     const env = EMPTY_ENV.extend({ r1, r2 });
-    expect(evaluate(["==", "r1", "r2"], env)).toEqual(ok(bool(true)));
+    expect(evaluate(["==", ["var", "r1"], ["var", "r2"]], env)).toEqual(ok(bool(true)));
   });
 
   it("array equality", () => {
     const a1 = arr(int(1), int(2));
     const a2 = arr(int(1), int(2));
     const env = EMPTY_ENV.extend({ a1, a2 });
-    expect(evaluate(["==", "a1", "a2"], env)).toEqual(ok(bool(true)));
+    expect(evaluate(["==", ["var", "a1"], ["var", "a2"]], env)).toEqual(ok(bool(true)));
   });
 
   it("variant equality", () => {
     const v1 = variant("Some", int(1));
     const v2 = variant("Some", int(1));
     const env = EMPTY_ENV.extend({ v1, v2 });
-    expect(evaluate(["==", "v1", "v2"], env)).toEqual(ok(bool(true)));
+    expect(evaluate(["==", ["var", "v1"], ["var", "v2"]], env)).toEqual(ok(bool(true)));
   });
 
   it("variant inequality different tag", () => {
     const v1 = variant("Some", int(1));
     const v2 = variant("None");
     const env = EMPTY_ENV.extend({ v1, v2 });
-    expect(evaluate(["==", "v1", "v2"], env)).toEqual(ok(bool(false)));
+    expect(evaluate(["==", ["var", "v1"], ["var", "v2"]], env)).toEqual(ok(bool(false)));
   });
 });
 
@@ -729,14 +797,18 @@ describe("complex programs", () => {
             ["n"],
             [
               "if",
-              ["<=", "n", 1],
-              "n",
-              ["+", ["call", "fib", ["-", "n", 1]], ["call", "fib", ["-", "n", 2]]],
+              ["<=", ["var", "n"], 1],
+              ["var", "n"],
+              [
+                "+",
+                ["call", ["var", "fib"], ["-", ["var", "n"], 1]],
+                ["call", ["var", "fib"], ["-", ["var", "n"], 2]],
+              ],
             ],
           ],
         ],
       ],
-      ["call", "fib", 10],
+      ["call", ["var", "fib"], 10],
     ];
     expect(evaluate(expr)).toEqual(ok(int(55)));
   });
@@ -747,14 +819,14 @@ describe("complex programs", () => {
       imports: [{ from: "lib:std", import: ["map", "filter", "reduce"] }],
       main: [
         "call",
-        "reduce",
-        ["fn", ["acc", "x"], ["+", "acc", "x"]],
+        ["var", "reduce"],
+        ["fn", ["acc", "x"], ["+", ["var", "acc"], ["var", "x"]]],
         0,
         [
           "call",
-          "filter",
-          ["fn", ["x"], ["==", ["%", "x", 2], 0]],
-          ["call", "map", ["fn", ["x"], ["*", "x", 2]], ["array", 1, 2, 3, 4, 5]],
+          ["var", "filter"],
+          ["fn", ["x"], ["==", ["%", ["var", "x"], 2], 0]],
+          ["call", ["var", "map"], ["fn", ["x"], ["*", ["var", "x"], 2]], ["array", 1, 2, 3, 4, 5]],
         ],
       ],
     };
@@ -765,14 +837,14 @@ describe("complex programs", () => {
   it("nested let with closures", () => {
     const expr: Expr = [
       "let",
-      [["make-adder", ["fn", ["n"], ["fn", ["x"], ["+", "n", "x"]]]]],
-      ["let", [["add5", ["call", "make-adder", 5]]], ["call", "add5", 10]],
+      [["make-adder", ["fn", ["n"], ["fn", ["x"], ["+", ["var", "n"], ["var", "x"]]]]]],
+      ["let", [["add5", ["call", ["var", "make-adder"], 5]]], ["call", ["var", "add5"], 10]],
     ];
     expect(evaluate(expr)).toEqual(ok(int(15)));
   });
 
   it("to-string on int in concat", () => {
-    const expr: Expr = ["concat", "hello", ["to-string", 42]];
+    const expr: Expr = ["concat", ["var", "hello"], ["to-string", 42]];
     const env = EMPTY_ENV.extend({ hello: str("hello") });
     expect(evaluate(expr, env)).toEqual(ok(str("hello42")));
   });
@@ -796,44 +868,44 @@ describe("array primitives", () => {
 
   it("array-get returns element at index", () => {
     const env = EMPTY_ENV.extend({ a: arr(int(10), int(20), int(30)) });
-    expect(evaluate(["array-get", "a", 1], env)).toEqual(ok(int(20)));
+    expect(evaluate(["array-get", ["var", "a"], 1], env)).toEqual(ok(int(20)));
   });
 
   it("array-get out of bounds returns null", () => {
     const env = EMPTY_ENV.extend({ a: arr(int(1)) });
-    expect(evaluate(["array-get", "a", 5], env)).toEqual(ok(NULL));
+    expect(evaluate(["array-get", ["var", "a"], 5], env)).toEqual(ok(NULL));
   });
 
   it("array-push appends element", () => {
     const env = EMPTY_ENV.extend({ a: arr(int(1), int(2)) });
-    expect(evaluate(["array-push", "a", 3], env)).toEqual(ok(arr(int(1), int(2), int(3))));
+    expect(evaluate(["array-push", ["var", "a"], 3], env)).toEqual(ok(arr(int(1), int(2), int(3))));
   });
 
   it("array-slice with start and end", () => {
     const env = EMPTY_ENV.extend({ a: arr(int(0), int(1), int(2), int(3), int(4)) });
-    expect(evaluate(["array-slice", "a", 1, 3], env)).toEqual(ok(arr(int(1), int(2))));
+    expect(evaluate(["array-slice", ["var", "a"], 1, 3], env)).toEqual(ok(arr(int(1), int(2))));
   });
 
   it("array-slice with start only", () => {
     const env = EMPTY_ENV.extend({ a: arr(int(0), int(1), int(2)) });
-    expect(evaluate(["array-slice", "a", 1], env)).toEqual(ok(arr(int(1), int(2))));
+    expect(evaluate(["array-slice", ["var", "a"], 1], env)).toEqual(ok(arr(int(1), int(2))));
   });
 });
 
 describe("record primitives", () => {
   it("record-get returns value", () => {
     const env = EMPTY_ENV.extend({ r: rec({ x: int(42) }), k: str("x") });
-    expect(evaluate(["record-get", "r", "k"], env)).toEqual(ok(int(42)));
+    expect(evaluate(["record-get", ["var", "r"], ["var", "k"]], env)).toEqual(ok(int(42)));
   });
 
   it("record-get missing key returns null", () => {
     const env = EMPTY_ENV.extend({ r: rec({ x: int(1) }), k: str("z") });
-    expect(evaluate(["record-get", "r", "k"], env)).toEqual(ok(NULL));
+    expect(evaluate(["record-get", ["var", "r"], ["var", "k"]], env)).toEqual(ok(NULL));
   });
 
   it("record-set returns new record with field set", () => {
     const env = EMPTY_ENV.extend({ r: rec({ x: int(1) }), k: str("y") });
-    const result = evalOk(["record-set", "r", "k", 99], env);
+    const result = evalOk(["record-set", ["var", "r"], ["var", "k"], 99], env);
     expect(result.kind).toBe("record");
     const m = (result as { kind: "record"; value: Map<string, Value> }).value;
     expect(m.get("y")).toEqual(int(99));
@@ -842,7 +914,7 @@ describe("record primitives", () => {
 
   it("record-del removes key", () => {
     const env = EMPTY_ENV.extend({ r: rec({ a: int(1), b: int(2) }), k: str("a") });
-    const result = evalOk(["record-del", "r", "k"], env);
+    const result = evalOk(["record-del", ["var", "r"], ["var", "k"]], env);
     expect(result.kind).toBe("record");
     const m = (result as { kind: "record"; value: Map<string, Value> }).value;
     expect(m.has("a")).toBe(false);
@@ -851,7 +923,7 @@ describe("record primitives", () => {
 
   it("record-keys returns keys", () => {
     const env = EMPTY_ENV.extend({ r: rec({ a: int(1), b: int(2) }) });
-    const result = evalOk(["record-keys", "r"], env);
+    const result = evalOk(["record-keys", ["var", "r"]], env);
     expect(result.kind).toBe("array");
     const keys = (result as { kind: "array"; value: Value[] }).value.map(
       (v) => (v as { kind: "string"; value: string }).value,
@@ -861,12 +933,12 @@ describe("record primitives", () => {
 
   it("record-vals returns values", () => {
     const env = EMPTY_ENV.extend({ r: rec({ x: int(7) }) });
-    expect(evaluate(["record-vals", "r"], env)).toEqual(ok(arr(int(7))));
+    expect(evaluate(["record-vals", ["var", "r"]], env)).toEqual(ok(arr(int(7))));
   });
 
   it("record-merge merges two records", () => {
     const env = EMPTY_ENV.extend({ r1: rec({ a: int(1) }), r2: rec({ b: int(2) }) });
-    const result = evalOk(["record-merge", "r1", "r2"], env);
+    const result = evalOk(["record-merge", ["var", "r1"], ["var", "r2"]], env);
     expect(result.kind).toBe("record");
     const m = (result as { kind: "record"; value: Map<string, Value> }).value;
     expect(m.get("a")).toEqual(int(1));
@@ -877,64 +949,64 @@ describe("record primitives", () => {
 describe("string primitives", () => {
   it("str-len returns length", () => {
     const env = EMPTY_ENV.extend({ s: str("hello") });
-    expect(evaluate(["str-len", "s"], env)).toEqual(ok(int(5)));
+    expect(evaluate(["str-len", ["var", "s"]], env)).toEqual(ok(int(5)));
   });
 
   it("str-get returns codepoint", () => {
     const env = EMPTY_ENV.extend({ s: str("ABC") });
-    expect(evaluate(["str-get", "s", 0], env)).toEqual(ok(int(65)));
+    expect(evaluate(["str-get", ["var", "s"], 0], env)).toEqual(ok(int(65)));
   });
 
   it("str-get out of bounds returns null", () => {
     const env = EMPTY_ENV.extend({ s: str("hi") });
-    expect(evaluate(["str-get", "s", 10], env)).toEqual(ok(NULL));
+    expect(evaluate(["str-get", ["var", "s"], 10], env)).toEqual(ok(NULL));
   });
 
   it("str-concat concatenates two strings", () => {
     const env = EMPTY_ENV.extend({ a: str("foo"), b: str("bar") });
-    expect(evaluate(["str-concat", "a", "b"], env)).toEqual(ok(str("foobar")));
+    expect(evaluate(["str-concat", ["var", "a"], ["var", "b"]], env)).toEqual(ok(str("foobar")));
   });
 
   it("str-slice returns substring", () => {
     const env = EMPTY_ENV.extend({ s: str("hello world") });
-    expect(evaluate(["str-slice", "s", 0, 5], env)).toEqual(ok(str("hello")));
+    expect(evaluate(["str-slice", ["var", "s"], 0, 5], env)).toEqual(ok(str("hello")));
   });
 
   it("str-cmp less than returns -1", () => {
     const env = EMPTY_ENV.extend({ a: str("apple"), b: str("banana") });
-    expect(evaluate(["str-cmp", "a", "b"], env)).toEqual(ok(int(-1)));
+    expect(evaluate(["str-cmp", ["var", "a"], ["var", "b"]], env)).toEqual(ok(int(-1)));
   });
 
   it("str-cmp equal returns 0", () => {
     const env = EMPTY_ENV.extend({ a: str("same"), b: str("same") });
-    expect(evaluate(["str-cmp", "a", "b"], env)).toEqual(ok(int(0)));
+    expect(evaluate(["str-cmp", ["var", "a"], ["var", "b"]], env)).toEqual(ok(int(0)));
   });
 
   it("str-cmp greater than returns 1", () => {
     const env = EMPTY_ENV.extend({ a: str("z"), b: str("a") });
-    expect(evaluate(["str-cmp", "a", "b"], env)).toEqual(ok(int(1)));
+    expect(evaluate(["str-cmp", ["var", "a"], ["var", "b"]], env)).toEqual(ok(int(1)));
   });
 
   it("parse-int valid string", () => {
     const env = EMPTY_ENV.extend({ s: str("42") });
-    expect(evaluate(["parse-int", "s"], env)).toEqual(ok(int(42)));
+    expect(evaluate(["parse-int", ["var", "s"]], env)).toEqual(ok(int(42)));
   });
 
   it("parse-int invalid string returns null", () => {
     const env = EMPTY_ENV.extend({ s: str("abc") });
-    expect(evaluate(["parse-int", "s"], env)).toEqual(ok(NULL));
+    expect(evaluate(["parse-int", ["var", "s"]], env)).toEqual(ok(NULL));
   });
 
   it("parse-float valid string", () => {
     const env = EMPTY_ENV.extend({ s: str("3.14") });
-    const result = evalOk(["parse-float", "s"], env);
+    const result = evalOk(["parse-float", ["var", "s"]], env);
     expect(result.kind).toBe("float");
     expect((result as { kind: "float"; value: number }).value).toBeCloseTo(3.14);
   });
 
   it("parse-float invalid string returns null", () => {
     const env = EMPTY_ENV.extend({ s: str("nope") });
-    expect(evaluate(["parse-float", "s"], env)).toEqual(ok(NULL));
+    expect(evaluate(["parse-float", ["var", "s"]], env)).toEqual(ok(NULL));
   });
 });
 
@@ -1022,6 +1094,6 @@ describe("bitwise primitives", () => {
 
   it("bit-and type error: non-int", () => {
     const env = EMPTY_ENV.extend({ f: float(3.5) });
-    expect(evaluate(["bit-and", 5, "f"], env)).toEqual(err("TYPE_ERROR"));
+    expect(evaluate(["bit-and", 5, ["var", "f"]], env)).toEqual(err("TYPE_ERROR"));
   });
 });

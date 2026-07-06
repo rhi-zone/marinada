@@ -23,47 +23,93 @@ function run(expr: Expr, env: Record<string, unknown> = {}): unknown {
 
 describe("__native", () => {
   it("array_map doubles each element", () => {
-    const expr: Expr = ["__native", "array_map", "xs", ["fn", ["x"], ["*", "x", 2]]];
+    const expr: Expr = [
+      "__native",
+      "array_map",
+      ["var", "xs"],
+      ["fn", ["x"], ["*", ["var", "x"], 2]],
+    ];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toEqual([2n, 4n, 6n]);
   });
 
   it("array_filter keeps evens", () => {
-    const expr: Expr = ["__native", "array_filter", "xs", ["fn", ["x"], ["==", ["%", "x", 2], 0]]];
+    const expr: Expr = [
+      "__native",
+      "array_filter",
+      ["var", "xs"],
+      ["fn", ["x"], ["==", ["%", ["var", "x"], 2], 0]],
+    ];
     expect(run(expr, { xs: [1n, 2n, 3n, 4n, 5n] })).toEqual([2n, 4n]);
   });
 
   it("array_reduce sums elements", () => {
-    const expr: Expr = ["__native", "array_reduce", "xs", ["fn", ["a", "b"], ["+", "a", "b"]], 0];
+    const expr: Expr = [
+      "__native",
+      "array_reduce",
+      ["var", "xs"],
+      ["fn", ["a", "b"], ["+", ["var", "a"], ["var", "b"]]],
+      0,
+    ];
     expect(run(expr, { xs: [1n, 2n, 3n, 4n] })).toBe(10n);
   });
 
   it("array_find returns first match", () => {
-    const expr: Expr = ["__native", "array_find", "xs", ["fn", ["x"], [">", "x", 3]]];
+    const expr: Expr = [
+      "__native",
+      "array_find",
+      ["var", "xs"],
+      ["fn", ["x"], [">", ["var", "x"], 3]],
+    ];
     expect(run(expr, { xs: [1n, 2n, 3n, 4n, 5n] })).toBe(4n);
   });
 
   it("array_find returns null when no match", () => {
-    const expr: Expr = ["__native", "array_find", "xs", ["fn", ["x"], [">", "x", 100]]];
+    const expr: Expr = [
+      "__native",
+      "array_find",
+      ["var", "xs"],
+      ["fn", ["x"], [">", ["var", "x"], 100]],
+    ];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toBe(null);
   });
 
   it("array_every returns true when all match", () => {
-    const expr: Expr = ["__native", "array_every", "xs", ["fn", ["x"], [">", "x", 0]]];
+    const expr: Expr = [
+      "__native",
+      "array_every",
+      ["var", "xs"],
+      ["fn", ["x"], [">", ["var", "x"], 0]],
+    ];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toBe(true);
   });
 
   it("array_every returns false when some don't match", () => {
-    const expr: Expr = ["__native", "array_every", "xs", ["fn", ["x"], [">", "x", 2]]];
+    const expr: Expr = [
+      "__native",
+      "array_every",
+      ["var", "xs"],
+      ["fn", ["x"], [">", ["var", "x"], 2]],
+    ];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toBe(false);
   });
 
   it("array_any returns true when any match", () => {
-    const expr: Expr = ["__native", "array_any", "xs", ["fn", ["x"], ["==", "x", 2]]];
+    const expr: Expr = [
+      "__native",
+      "array_any",
+      ["var", "xs"],
+      ["fn", ["x"], ["==", ["var", "x"], 2]],
+    ];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toBe(true);
   });
 
   it("array_any returns false when none match", () => {
-    const expr: Expr = ["__native", "array_any", "xs", ["fn", ["x"], ["==", "x", 99]]];
+    const expr: Expr = [
+      "__native",
+      "array_any",
+      ["var", "xs"],
+      ["fn", ["x"], ["==", ["var", "x"], 99]],
+    ];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toBe(false);
   });
 
@@ -71,29 +117,29 @@ describe("__native", () => {
     const expr: Expr = [
       "__native",
       "array_flat_map",
-      "xs",
-      ["fn", ["x"], ["array", "x", ["*", "x", 2]]],
+      ["var", "xs"],
+      ["fn", ["x"], ["array", ["var", "x"], ["*", ["var", "x"], 2]]],
     ];
     expect(run(expr, { xs: [1n, 2n] })).toEqual([1n, 2n, 2n, 4n]);
   });
 
   it("array_includes finds element by deep equality", () => {
-    const expr: Expr = ["__native", "array_includes", "xs", 2];
+    const expr: Expr = ["__native", "array_includes", ["var", "xs"], 2];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toBe(true);
   });
 
   it("array_includes returns false when not found", () => {
-    const expr: Expr = ["__native", "array_includes", "xs", 99];
+    const expr: Expr = ["__native", "array_includes", ["var", "xs"], 99];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toBe(false);
   });
 
   it("array_index_of returns bigint index", () => {
-    const expr: Expr = ["__native", "array_index_of", "xs", 3];
+    const expr: Expr = ["__native", "array_index_of", ["var", "xs"], 3];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toBe(2n);
   });
 
   it("array_index_of returns -1n when not found", () => {
-    const expr: Expr = ["__native", "array_index_of", "xs", 99];
+    const expr: Expr = ["__native", "array_index_of", ["var", "xs"], 99];
     expect(run(expr, { xs: [1n, 2n, 3n] })).toBe(-1n);
   });
 
@@ -158,14 +204,24 @@ describe("__loop and __continue", () => {
       "__loop",
       ["i", "acc"],
       [1, 0],
-      ["if", ["<=", "i", "n"], ["__continue", ["+", "i", 1], ["+", "acc", "i"]], "acc"],
+      [
+        "if",
+        ["<=", ["var", "i"], ["var", "n"]],
+        ["__continue", ["+", ["var", "i"], 1], ["+", ["var", "acc"], ["var", "i"]]],
+        ["var", "acc"],
+      ],
     ];
     expect(run(expr, { n: 10n })).toBe(55n);
   });
 
   it("loop with no iterations", () => {
     // loop that immediately returns init value (0 iterations)
-    const expr: Expr = ["__loop", ["x"], [99], ["if", false, ["__continue", ["+", "x", 1]], "x"]];
+    const expr: Expr = [
+      "__loop",
+      ["x"],
+      [99],
+      ["if", false, ["__continue", ["+", ["var", "x"], 1]], ["var", "x"]],
+    ];
     expect(run(expr, {})).toBe(99n);
   });
 
@@ -174,8 +230,13 @@ describe("__loop and __continue", () => {
     const expr: Expr = [
       "__loop",
       ["i", "acc"],
-      ["n", 1],
-      ["if", ["<=", "i", 1], "acc", ["__continue", ["-", "i", 1], ["*", "acc", "i"]]],
+      [["var", "n"], 1],
+      [
+        "if",
+        ["<=", ["var", "i"], 1],
+        ["var", "acc"],
+        ["__continue", ["-", ["var", "i"], 1], ["*", ["var", "acc"], ["var", "i"]]],
+      ],
     ];
     expect(run(expr, { n: 6n })).toBe(720n);
   });
@@ -190,7 +251,12 @@ describe("__loop and __continue", () => {
       "__loop",
       ["x"],
       [0],
-      ["if", ["==", "x", 0], ["as", "int", "notANumber"], ["__continue", ["+", "x", 1]]],
+      [
+        "if",
+        ["==", ["var", "x"], 0],
+        ["as", "int", ["var", "notANumber"]],
+        ["__continue", ["+", ["var", "x"], 1]],
+      ],
     ];
     expect(() => run(expr, { notANumber: "string" })).toThrow();
   });
@@ -341,8 +407,8 @@ describe("optimizer: comparison folding", () => {
 
   it("folds == with deep equality", () => {
     expect(optimize(["==", 1, 1], CONSTANT_FOLDING_RULES)).toEqual(["__lit", true]);
-    // Bare strings are variable references in Marinada; string literals must
-    // be wrapped in __lit. Compare two equal __lit strings.
+    // A bare string is a string literal; ["__lit", s] is the equivalent
+    // optimizer-internal literal form. Compare two equal string literals.
     expect(
       optimize(["==", ["__lit", "hello"], ["__lit", "hello"]], CONSTANT_FOLDING_RULES),
     ).toEqual(["__lit", true]);
@@ -364,46 +430,63 @@ describe("optimizer: logic folding", () => {
   });
 
   it("short-circuits and: false short-circuits to false", () => {
-    expect(optimize(["and", false, "x"], CONSTANT_FOLDING_RULES)).toEqual(["__lit", false]);
+    expect(optimize(["and", false, ["var", "x"]], CONSTANT_FOLDING_RULES)).toEqual([
+      "__lit",
+      false,
+    ]);
   });
 
   it("short-circuits and: true reduces to right operand (not necessarily lit)", () => {
-    expect(optimize(["and", true, "x"], CONSTANT_FOLDING_RULES)).toEqual("x");
+    expect(optimize(["and", true, ["var", "x"]], CONSTANT_FOLDING_RULES)).toEqual(["var", "x"]);
   });
 
   it("short-circuits or: true short-circuits to true", () => {
-    expect(optimize(["or", true, "x"], CONSTANT_FOLDING_RULES)).toEqual(["__lit", true]);
+    expect(optimize(["or", true, ["var", "x"]], CONSTANT_FOLDING_RULES)).toEqual(["__lit", true]);
   });
 
   it("short-circuits or: false reduces to right operand", () => {
-    expect(optimize(["or", false, "x"], CONSTANT_FOLDING_RULES)).toEqual("x");
+    expect(optimize(["or", false, ["var", "x"]], CONSTANT_FOLDING_RULES)).toEqual(["var", "x"]);
   });
 });
 
 describe("optimizer: branch elimination", () => {
   it("if true → then branch", () => {
-    expect(optimize(["if", true, "t", "e"], CONSTANT_FOLDING_RULES)).toEqual("t");
+    expect(optimize(["if", true, ["var", "t"], ["var", "e"]], CONSTANT_FOLDING_RULES)).toEqual([
+      "var",
+      "t",
+    ]);
   });
 
   it("if false → else branch", () => {
-    expect(optimize(["if", false, "t", "e"], CONSTANT_FOLDING_RULES)).toEqual("e");
+    expect(optimize(["if", false, ["var", "t"], ["var", "e"]], CONSTANT_FOLDING_RULES)).toEqual([
+      "var",
+      "e",
+    ]);
   });
 
   it("if with const-folded test", () => {
     // ["==", 1, 1] folds to ["__lit", true], then if folds to "t".
-    expect(optimize(["if", ["==", 1, 1], "t", "e"], CONSTANT_FOLDING_RULES)).toEqual("t");
+    expect(
+      optimize(["if", ["==", 1, 1], ["var", "t"], ["var", "e"]], CONSTANT_FOLDING_RULES),
+    ).toEqual(["var", "t"]);
   });
 
   it("cond with else clause folds to else body when prior tests are constant false", () => {
     expect(
-      optimize(["cond", [false, "a"], [false, "b"], ["else", "c"]], CONSTANT_FOLDING_RULES),
-    ).toEqual("c");
+      optimize(
+        ["cond", [false, ["var", "a"]], [false, ["var", "b"]], ["else", ["var", "c"]]],
+        CONSTANT_FOLDING_RULES,
+      ),
+    ).toEqual(["var", "c"]);
   });
 
   it("cond with constant true test picks that clause", () => {
     expect(
-      optimize(["cond", [false, "a"], [true, "b"], ["else", "c"]], CONSTANT_FOLDING_RULES),
-    ).toEqual("b");
+      optimize(
+        ["cond", [false, ["var", "a"]], [true, ["var", "b"]], ["else", ["var", "c"]]],
+        CONSTANT_FOLDING_RULES,
+      ),
+    ).toEqual(["var", "b"]);
   });
 });
 
@@ -438,7 +521,7 @@ describe("optimizer: array compound folding", () => {
   });
 
   it("does not fold array with a non-constant element", () => {
-    const expr: Expr = ["array", 1, "x", 3];
+    const expr: Expr = ["array", 1, ["var", "x"], 3];
     const r = optimize(expr, CONSTANT_FOLDING_RULES);
     expect(r).toEqual(expr);
   });
@@ -484,17 +567,20 @@ describe("optimizer: to-string folding", () => {
 describe("optimizer: dead binding elimination", () => {
   it("drops a let binding when name is unused and value is pure", () => {
     // (let [[unused 1]] body)  →  body
-    expect(optimize(["let", [["unused", 1]], "body"], CONSTANT_FOLDING_RULES)).toEqual("body");
+    expect(optimize(["let", [["unused", 1]], ["var", "body"]], CONSTANT_FOLDING_RULES)).toEqual([
+      "var",
+      "body",
+    ]);
   });
 
   it("does not drop a binding when value has side effects", () => {
     // perform is effectful; binding can't be dropped even if unused.
-    const expr: Expr = ["let", [["unused", ["perform", "Eff", 0]]], "body"];
+    const expr: Expr = ["let", [["unused", ["perform", "Eff", 0]]], ["var", "body"]];
     expect(optimize(expr, CONSTANT_FOLDING_RULES)).toEqual(expr);
   });
 
   it("keeps a binding that is referenced", () => {
-    const expr: Expr = ["let", [["x", ["__lit", 99n as unknown as null]]], ["+", "x", 1]];
+    const expr: Expr = ["let", [["x", ["__lit", 99n as unknown as null]]], ["+", ["var", "x"], 1]];
     // Literal copy propagation substitutes x→99n in the body, then folds + to 100n.
     expect(optimize(expr, CONSTANT_FOLDING_RULES) as unknown).toEqual(["__lit", 100n]);
   });
@@ -502,17 +588,16 @@ describe("optimizer: dead binding elimination", () => {
 
 describe("optimizer: literal copy propagation", () => {
   it("substitutes a __lit binding into the body", () => {
-    expect(optimize(["let", [["x", ["__lit", "hi"]]], "x"], CONSTANT_FOLDING_RULES)).toEqual([
-      "__lit",
-      "hi",
-    ]);
+    expect(
+      optimize(["let", [["x", ["__lit", "hi"]]], ["var", "x"]], CONSTANT_FOLDING_RULES),
+    ).toEqual(["__lit", "hi"]);
   });
 
   it("propagates a literal across multiple uses and folds", () => {
     // let x = 5 in x + x  →  10n
     expect(
       optimize(
-        ["let", [["x", ["__lit", 5n as unknown as null]]], ["+", "x", "x"]],
+        ["let", [["x", ["__lit", 5n as unknown as null]]], ["+", ["var", "x"], ["var", "x"]]],
         CONSTANT_FOLDING_RULES,
       ) as unknown,
     ).toEqual(["__lit", 10n]);
@@ -524,7 +609,7 @@ describe("optimizer: literal copy propagation", () => {
       [
         "let",
         [["x", ["__lit", 1n as unknown as null]]],
-        ["let", [["x", ["__lit", "shadow"]]], "x"],
+        ["let", [["x", ["__lit", "shadow"]]], ["var", "x"]],
       ],
       CONSTANT_FOLDING_RULES,
     );
@@ -592,7 +677,7 @@ describe("optimizer: integration with compile", () => {
 
   it("preserves dynamic computation when operands are not constant", () => {
     // ["+", 1, "x"] — x is a var ref; cannot fold.
-    const fn = compile(["+", 1, "x"]);
+    const fn = compile(["+", 1, ["var", "x"]]);
     expect(fn({ x: 41n })).toBe(42n);
   });
 });
@@ -618,8 +703,8 @@ describe("optimizer: function inlining", () => {
     // let id = (fn (x) x) in (call id 42)  →  42
     const expr: Expr = [
       "let",
-      [["id", ["fn", ["x"], "x"]]],
-      ["call", "id", ["__lit", 42n as unknown as null]],
+      [["id", ["fn", ["x"], ["var", "x"]]]],
+      ["call", ["var", "id"], ["__lit", 42n as unknown as null]],
     ];
     const r = inlineSmallFunctions(expr);
     // After inlining, the binding is dropped and `(call id 42)` becomes `42`.
@@ -630,8 +715,12 @@ describe("optimizer: function inlining", () => {
     // let k = (fn (x) (fn (_) x)) in (call (call k 7) 99)
     const expr: Expr = [
       "let",
-      [["k", ["fn", ["x"], ["fn", ["_"], "x"]]]],
-      ["call", ["call", "k", ["__lit", 7n as unknown as null]], ["__lit", 99n as unknown as null]],
+      [["k", ["fn", ["x"], ["fn", ["_"], ["var", "x"]]]]],
+      [
+        "call",
+        ["call", ["var", "k"], ["__lit", 7n as unknown as null]],
+        ["__lit", 99n as unknown as null],
+      ],
     ];
     // k's body is (fn (_) x) — small, no call, no letrec → inlineable.
     // The outer (call k 7) is the single call site referencing k.
@@ -645,8 +734,8 @@ describe("optimizer: function inlining", () => {
     // let f = (fn (x) (+ x 1)) in (+ (call f 1) (call f 2))
     const expr: Expr = [
       "let",
-      [["f", ["fn", ["x"], ["+", "x", 1]]]],
-      ["+", ["call", "f", 1], ["call", "f", 2]],
+      [["f", ["fn", ["x"], ["+", ["var", "x"], 1]]]],
+      ["+", ["call", ["var", "f"], 1], ["call", ["var", "f"], 2]],
     ];
     const r = inlineSmallFunctions(expr);
     // Binding for f must remain (used twice — would duplicate body).
@@ -655,11 +744,15 @@ describe("optimizer: function inlining", () => {
 
   it("does NOT inline a large function body", () => {
     // Body size > threshold (10 nodes).
-    const bigBody: Expr = ["+", ["+", ["+", ["+", "x", 1], 2], 3], ["+", ["+", ["+", 4, 5], 6], 7]];
+    const bigBody: Expr = [
+      "+",
+      ["+", ["+", ["+", ["var", "x"], 1], 2], 3],
+      ["+", ["+", ["+", 4, 5], 6], 7],
+    ];
     const expr: Expr = [
       "let",
       [["big", ["fn", ["x"], bigBody]]],
-      ["call", "big", ["__lit", 99n as unknown as null]],
+      ["call", ["var", "big"], ["__lit", 99n as unknown as null]],
     ];
     const r = inlineSmallFunctions(expr);
     expect(stringifyExpr(r)).toContain('"big"');
@@ -668,8 +761,13 @@ describe("optimizer: function inlining", () => {
   it("does NOT inline a function whose body contains letrec (loop)", () => {
     const expr: Expr = [
       "let",
-      [["looper", ["fn", ["xs"], ["letrec", [["go", ["fn", ["i"], "i"]]], "xs"]]]],
-      ["call", "looper", ["__lit", 0n as unknown as null]],
+      [
+        [
+          "looper",
+          ["fn", ["xs"], ["letrec", [["go", ["fn", ["i"], ["var", "i"]]]], ["var", "xs"]]],
+        ],
+      ],
+      ["call", ["var", "looper"], ["__lit", 0n as unknown as null]],
     ];
     const r = inlineSmallFunctions(expr);
     expect(stringifyExpr(r)).toContain('"looper"');
@@ -680,10 +778,10 @@ describe("optimizer: function inlining", () => {
     const expr: Expr = [
       "let",
       [
-        ["g", ["fn", ["x"], "x"]],
-        ["f", ["fn", ["x"], ["call", "g", "x"]]],
+        ["g", ["fn", ["x"], ["var", "x"]]],
+        ["f", ["fn", ["x"], ["call", ["var", "g"], ["var", "x"]]]],
       ],
-      ["call", "f", ["__lit", 1n as unknown as null]],
+      ["call", ["var", "f"], ["__lit", 1n as unknown as null]],
     ];
     const r = inlineSmallFunctions(expr);
     // f has a `call` in its body — not inlineable.
@@ -701,8 +799,8 @@ describe("optimizer: function inlining", () => {
     // arg gets shadowed. Alpha-renaming should make the inner y fresh.
     const expr: Expr = [
       "let",
-      [["f", ["fn", ["x"], ["let", [["y", "x"]], ["+", "y", 1]]]]],
-      ["let", [["y", ["__lit", 999n as unknown as null]]], ["call", "f", "y"]],
+      [["f", ["fn", ["x"], ["let", [["y", ["var", "x"]]], ["+", ["var", "y"], 1]]]]],
+      ["let", [["y", ["__lit", 999n as unknown as null]]], ["call", ["var", "f"], ["var", "y"]]],
     ];
     const fn = compile(expr);
     expect(fn({})).toBe(1000n);
@@ -710,7 +808,11 @@ describe("optimizer: function inlining", () => {
 
   it("inlined result produces correct output through compile", () => {
     // identity at a single call site, end-to-end.
-    const expr: Expr = ["let", [["id", ["fn", ["x"], "x"]]], ["call", "id", ["+", 1, 2]]];
+    const expr: Expr = [
+      "let",
+      [["id", ["fn", ["x"], ["var", "x"]]]],
+      ["call", ["var", "id"], ["+", 1, 2]],
+    ];
     const fn = compile(expr);
     expect(fn({})).toBe(3n);
   });
@@ -720,8 +822,13 @@ describe("optimizer: function inlining", () => {
     // But identity composition is. Test that flip remains because of nested call.
     const expr: Expr = [
       "let",
-      [["fl", ["fn", ["f"], ["fn", ["a", "b"], ["call", "f", "b", "a"]]]]],
-      ["call", "fl", "sub"],
+      [
+        [
+          "fl",
+          ["fn", ["f"], ["fn", ["a", "b"], ["call", ["var", "f"], ["var", "b"], ["var", "a"]]]],
+        ],
+      ],
+      ["call", ["var", "fl"], ["var", "sub"]],
     ];
     const r = inlineSmallFunctions(expr);
     // fl's body has a `call` (call f b a) — disqualified.
@@ -735,8 +842,12 @@ describe("optimizer: function inlining", () => {
     // Then (call (fn (y) 5) 999) — direct call to fn literal.
     const expr: Expr = [
       "let",
-      [["k", ["fn", ["x"], ["fn", ["y"], "x"]]]],
-      ["call", ["call", "k", ["__lit", 5n as unknown as null]], ["__lit", 999n as unknown as null]],
+      [["k", ["fn", ["x"], ["fn", ["y"], ["var", "x"]]]]],
+      [
+        "call",
+        ["call", ["var", "k"], ["__lit", 5n as unknown as null]],
+        ["__lit", 999n as unknown as null],
+      ],
     ];
     const fn = compile(expr);
     expect(fn({})).toBe(5n);
@@ -744,7 +855,7 @@ describe("optimizer: function inlining", () => {
 
   it("does not inline when binding is referenced as a value (not just called)", () => {
     // let id = (fn (x) x) in id  — id escapes; can't inline.
-    const expr: Expr = ["let", [["id", ["fn", ["x"], "x"]]], "id"];
+    const expr: Expr = ["let", [["id", ["fn", ["x"], ["var", "x"]]]], ["var", "id"]];
     const r = inlineSmallFunctions(expr);
     // id is referenced (returned) — not a call site, so otherUses > 0 → keep.
     expect(stringifyExpr(r)).toContain('"id"');
@@ -784,11 +895,21 @@ describe("optimizer: tail-call optimization (TCO)", () => {
           [
             "fn",
             ["n", "acc"],
-            ["if", ["<=", "n", 1], "acc", ["call", "fact", ["-", "n", 1], ["*", "acc", "n"]]],
+            [
+              "if",
+              ["<=", ["var", "n"], 1],
+              ["var", "acc"],
+              [
+                "call",
+                ["var", "fact"],
+                ["-", ["var", "n"], 1],
+                ["*", ["var", "acc"], ["var", "n"]],
+              ],
+            ],
           ],
         ],
       ],
-      ["call", "fact", "n-input", 1],
+      ["call", ["var", "fact"], ["var", "n-input"], 1],
     ];
     const r = tco(expr);
     expect(Array.isArray(r) && r[0] === "__loop").toBe(true);
@@ -803,8 +924,22 @@ describe("optimizer: tail-call optimization (TCO)", () => {
     // The recursive call is inside (+ 1 _), which is non-tail. Should not transform.
     const expr: Expr = [
       "letrec",
-      [["f", ["fn", ["n"], ["if", ["==", "n", 0], 0, ["+", 1, ["call", "f", ["-", "n", 1]]]]]]],
-      ["call", "f", 5],
+      [
+        [
+          "f",
+          [
+            "fn",
+            ["n"],
+            [
+              "if",
+              ["==", ["var", "n"], 0],
+              0,
+              ["+", 1, ["call", ["var", "f"], ["-", ["var", "n"], 1]]],
+            ],
+          ],
+        ],
+      ],
+      ["call", ["var", "f"], 5],
     ];
     const r = tco(expr);
     expect(hasOp(r, "__loop")).toBe(false);
@@ -814,8 +949,22 @@ describe("optimizer: tail-call optimization (TCO)", () => {
   it("transforms tail call inside if-branches", () => {
     const expr: Expr = [
       "letrec",
-      [["loop", ["fn", ["i"], ["if", [">=", "i", "n"], "i", ["call", "loop", ["+", "i", 1]]]]]],
-      ["call", "loop", 0],
+      [
+        [
+          "loop",
+          [
+            "fn",
+            ["i"],
+            [
+              "if",
+              [">=", ["var", "i"], ["var", "n"]],
+              ["var", "i"],
+              ["call", ["var", "loop"], ["+", ["var", "i"], 1]],
+            ],
+          ],
+        ],
+      ],
+      ["call", ["var", "loop"], 0],
     ];
     const r = tco(expr);
     const loop = findLoop(r);
@@ -836,17 +985,17 @@ describe("optimizer: tail-call optimization (TCO)", () => {
             ["opt"],
             [
               "match",
-              "opt",
+              ["var", "opt"],
               [["None"], 0],
               [
                 ["Some", "x"],
-                ["call", "f", ["None"]],
+                ["call", ["var", "f"], ["None"]],
               ],
             ],
           ],
         ],
       ],
-      ["call", "f", "init"],
+      ["call", ["var", "f"], ["var", "init"]],
     ];
     const r = tco(expr);
     expect(hasOp(r, "__loop")).toBe(true);
@@ -862,11 +1011,16 @@ describe("optimizer: tail-call optimization (TCO)", () => {
           [
             "fn",
             ["i"],
-            ["if", [">=", "i", "n"], "i", ["do", "i", ["call", "loop", ["+", "i", 1]]]],
+            [
+              "if",
+              [">=", ["var", "i"], ["var", "n"]],
+              ["var", "i"],
+              ["do", ["var", "i"], ["call", ["var", "loop"], ["+", ["var", "i"], 1]]],
+            ],
           ],
         ],
       ],
-      ["call", "loop", 0],
+      ["call", ["var", "loop"], 0],
     ];
     const r = tco(expr);
     expect(hasOp(r, "__loop")).toBe(true);
@@ -878,10 +1032,29 @@ describe("optimizer: tail-call optimization (TCO)", () => {
     const expr: Expr = [
       "letrec",
       [
-        ["even", ["fn", ["n"], ["if", ["==", "n", 0], true, ["call", "odd", ["-", "n", 1]]]]],
-        ["odd", ["fn", ["n"], ["if", ["==", "n", 0], false, ["call", "even", ["-", "n", 1]]]]],
+        [
+          "even",
+          [
+            "fn",
+            ["n"],
+            ["if", ["==", ["var", "n"], 0], true, ["call", ["var", "odd"], ["-", ["var", "n"], 1]]],
+          ],
+        ],
+        [
+          "odd",
+          [
+            "fn",
+            ["n"],
+            [
+              "if",
+              ["==", ["var", "n"], 0],
+              false,
+              ["call", ["var", "even"], ["-", ["var", "n"], 1]],
+            ],
+          ],
+        ],
       ],
-      ["call", "even", 4],
+      ["call", ["var", "even"], 4],
     ];
     const r = tco(expr);
     expect(hasOp(r, "__loop")).toBe(false);
@@ -897,11 +1070,21 @@ describe("optimizer: tail-call optimization (TCO)", () => {
           [
             "fn",
             ["n", "acc"],
-            ["if", ["<=", "n", 1], "acc", ["call", "fact", ["-", "n", 1], ["*", "acc", "n"]]],
+            [
+              "if",
+              ["<=", ["var", "n"], 1],
+              ["var", "acc"],
+              [
+                "call",
+                ["var", "fact"],
+                ["-", ["var", "n"], 1],
+                ["*", ["var", "acc"], ["var", "n"]],
+              ],
+            ],
           ],
         ],
       ],
-      ["call", "fact", "n", 1],
+      ["call", ["var", "fact"], ["var", "n"], 1],
     ];
     // After TCO, this becomes a __loop. Verify both that the AST is loop-shaped
     // and that running it gives the right answer.
@@ -920,11 +1103,21 @@ describe("optimizer: tail-call optimization (TCO)", () => {
           [
             "fn",
             ["i", "acc"],
-            ["if", [">", "i", "n"], "acc", ["call", "loop", ["+", "i", 1], ["+", "acc", "i"]]],
+            [
+              "if",
+              [">", ["var", "i"], ["var", "n"]],
+              ["var", "acc"],
+              [
+                "call",
+                ["var", "loop"],
+                ["+", ["var", "i"], 1],
+                ["+", ["var", "acc"], ["var", "i"]],
+              ],
+            ],
           ],
         ],
       ],
-      ["call", "loop", 1, 0],
+      ["call", ["var", "loop"], 1, 0],
     ];
     const after = tco(expr);
     expect(hasOp(after, "__loop")).toBe(true);
@@ -960,21 +1153,32 @@ describe("optimizer: tail-call optimization (TCO)", () => {
   it("compiled lib:std map produces correct output via TCO loop", () => {
     const stdMap = STD_BINDINGS.find((b) => b.name === "map")!;
     // Apply: (call <map> (fn [x] (* x 2)) [1,2,3])
-    const expr: Expr = ["call", stdMap.expr, ["fn", ["x"], ["*", "x", 2]], "xs"];
+    const expr: Expr = ["call", stdMap.expr, ["fn", ["x"], ["*", ["var", "x"], 2]], ["var", "xs"]];
     const fn = compile(expr);
     expect(fn({ xs: [1n, 2n, 3n] })).toEqual([2n, 4n, 6n]);
   });
 
   it("compiled lib:std filter produces correct output via TCO loop", () => {
     const stdFilter = STD_BINDINGS.find((b) => b.name === "filter")!;
-    const expr: Expr = ["call", stdFilter.expr, ["fn", ["x"], [">", "x", 2]], "xs"];
+    const expr: Expr = [
+      "call",
+      stdFilter.expr,
+      ["fn", ["x"], [">", ["var", "x"], 2]],
+      ["var", "xs"],
+    ];
     const fn = compile(expr);
     expect(fn({ xs: [1n, 2n, 3n, 4n] })).toEqual([3n, 4n]);
   });
 
   it("compiled lib:std reduce produces correct output via TCO loop", () => {
     const stdReduce = STD_BINDINGS.find((b) => b.name === "reduce")!;
-    const expr: Expr = ["call", stdReduce.expr, ["fn", ["a", "b"], ["+", "a", "b"]], 0, "xs"];
+    const expr: Expr = [
+      "call",
+      stdReduce.expr,
+      ["fn", ["a", "b"], ["+", ["var", "a"], ["var", "b"]]],
+      0,
+      ["var", "xs"],
+    ];
     const fn = compile(expr);
     expect(fn({ xs: [1n, 2n, 3n, 4n] })).toBe(10n);
   });
@@ -1043,21 +1247,25 @@ describe("recognizeLoopPatterns", () => {
             ["g", "ys", "out", "k"],
             [
               "if",
-              ["==", "k", ["count", "ys"]],
-              "out",
+              ["==", ["var", "k"], ["count", ["var", "ys"]]],
+              ["var", "out"],
               [
                 "call",
-                "my-map",
-                "g",
-                "ys",
-                ["array-push", "out", ["call", "g", ["array-get", "ys", "k"]]],
-                ["+", "k", 1],
+                ["var", "my-map"],
+                ["var", "g"],
+                ["var", "ys"],
+                [
+                  "array-push",
+                  ["var", "out"],
+                  ["call", ["var", "g"], ["array-get", ["var", "ys"], ["var", "k"]]],
+                ],
+                ["+", ["var", "k"], 1],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["g", "ys"], ["call", "my-map", "g", "ys", ["array"], 0]],
+      ["fn", ["g", "ys"], ["call", ["var", "my-map"], ["var", "g"], ["var", "ys"], ["array"], 0]],
     ];
     const after = pipeline(userMap);
     expect(hasNative(after, "array_map")).toBe(true);
@@ -1075,11 +1283,21 @@ describe("recognizeLoopPatterns", () => {
           [
             "fn",
             ["i", "acc"],
-            ["if", [">", "i", "n"], "acc", ["call", "loop", ["+", "i", 1], ["+", "acc", "i"]]],
+            [
+              "if",
+              [">", ["var", "i"], ["var", "n"]],
+              ["var", "acc"],
+              [
+                "call",
+                ["var", "loop"],
+                ["+", ["var", "i"], 1],
+                ["+", ["var", "acc"], ["var", "i"]],
+              ],
+            ],
           ],
         ],
       ],
-      ["call", "loop", 1, 0],
+      ["call", ["var", "loop"], 1, 0],
     ];
     const after = pipeline(expr);
     expect(hasOp(after, "__loop")).toBe(true);
@@ -1091,7 +1309,7 @@ describe("recognizeLoopPatterns", () => {
   it("end-to-end: map(double, [1,2,3]) via evaluateModule yields [2,4,6]", () => {
     const module: Module = {
       imports: [{ from: "lib:std", import: ["map"] }],
-      main: ["call", "map", ["fn", ["x"], ["*", "x", 2]], ["array", 1, 2, 3]],
+      main: ["call", ["var", "map"], ["fn", ["x"], ["*", ["var", "x"], 2]], ["array", 1, 2, 3]],
     };
     const result = evaluateModule(module);
     expect(result.ok).toBe(true);
@@ -1109,7 +1327,7 @@ describe("recognizeLoopPatterns", () => {
 
   it("performance sanity: compiled lib:std map output uses _nat.array_map, not a recursive loop", () => {
     const stdMap = STD_BINDINGS.find((b) => b.name === "map")!;
-    const expr: Expr = ["call", stdMap.expr, ["fn", ["x"], ["*", "x", 2]], "xs"];
+    const expr: Expr = ["call", stdMap.expr, ["fn", ["x"], ["*", ["var", "x"], 2]], ["var", "xs"]];
     const src = compileToSource(expr);
     expect(src).toContain("_nat.array_map");
     // No labeled while-loop should appear (those come from un-recognized __loop).
@@ -1143,8 +1361,8 @@ describe("fuseLoops", () => {
     const expr: Expr = [
       "__native",
       "array_map",
-      ["__native", "array_map", "xs", ["fn", ["x"], ["+", "x", 1]]],
-      ["fn", ["y"], ["*", "y", 2]],
+      ["__native", "array_map", ["var", "xs"], ["fn", ["x"], ["+", ["var", "x"], 1]]],
+      ["fn", ["y"], ["*", ["var", "y"], 2]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1159,8 +1377,8 @@ describe("fuseLoops", () => {
     const expr: Expr = [
       "__native",
       "array_map",
-      ["__native", "array_filter", "xs", ["fn", ["x"], ["==", ["%", "x", 2], 0]]],
-      ["fn", ["y"], ["*", "y", 2]],
+      ["__native", "array_filter", ["var", "xs"], ["fn", ["x"], ["==", ["%", ["var", "x"], 2], 0]]],
+      ["fn", ["y"], ["*", ["var", "y"], 2]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1176,8 +1394,8 @@ describe("fuseLoops", () => {
     const expr: Expr = [
       "__native",
       "array_filter",
-      ["__native", "array_map", "xs", ["fn", ["x"], ["*", "x", 2]]],
-      ["fn", ["y"], [">", "y", 4]],
+      ["__native", "array_map", ["var", "xs"], ["fn", ["x"], ["*", ["var", "x"], 2]]],
+      ["fn", ["y"], [">", ["var", "y"], 4]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1193,8 +1411,8 @@ describe("fuseLoops", () => {
     const expr: Expr = [
       "__native",
       "array_reduce",
-      ["__native", "array_map", "xs", ["fn", ["x"], ["*", "x", 2]]],
-      ["fn", ["a", "b"], ["+", "a", "b"]],
+      ["__native", "array_map", ["var", "xs"], ["fn", ["x"], ["*", ["var", "x"], 2]]],
+      ["fn", ["a", "b"], ["+", ["var", "a"], ["var", "b"]]],
       0,
     ];
     const info = buildTypeInfo(expr);
@@ -1211,8 +1429,8 @@ describe("fuseLoops", () => {
     const expr: Expr = [
       "__native",
       "array_filter",
-      ["__native", "array_filter", "xs", ["fn", ["x"], [">", "x", 0]]],
-      ["fn", ["y"], ["<", "y", 10]],
+      ["__native", "array_filter", ["var", "xs"], ["fn", ["x"], [">", ["var", "x"], 0]]],
+      ["fn", ["y"], ["<", ["var", "y"], 10]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1225,8 +1443,8 @@ describe("fuseLoops", () => {
     const expr: Expr = [
       "__native",
       "array_map",
-      ["__native", "array_map", "xs", ["fn", ["x"], ["+", "x", 1]]],
-      ["fn", ["y"], ["*", "y", 2]],
+      ["__native", "array_map", ["var", "xs"], ["fn", ["x"], ["+", ["var", "x"], 1]]],
+      ["fn", ["y"], ["*", ["var", "y"], 2]],
     ];
     const fused = fuseLoops(expr); // no typeInfo
     expect(countNative(fused, "array_map")).toBe(2);
@@ -1238,8 +1456,8 @@ describe("fuseLoops", () => {
     const expr: Expr = [
       "__native",
       "array_map",
-      ["__native", "array_map", "xs", ["fn", ["x"], ["+", "x", 1]]],
-      ["fn", ["y"], ["do", ["perform", "Log", "y"], ["*", "y", 2]]],
+      ["__native", "array_map", ["var", "xs"], ["fn", ["x"], ["+", ["var", "x"], 1]]],
+      ["fn", ["y"], ["do", ["perform", "Log", ["var", "y"]], ["*", ["var", "y"], 2]]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1251,8 +1469,8 @@ describe("fuseLoops", () => {
     const expr: Expr = [
       "__native",
       "array_map",
-      ["__native", "array_map", "xs", ["fn", ["x"], ["+", "x", 1]]],
-      ["fn", ["y"], ["*", "y", 10]],
+      ["__native", "array_map", ["var", "xs"], ["fn", ["x"], ["+", ["var", "x"], 1]]],
+      ["fn", ["y"], ["*", ["var", "y"], 10]],
     ];
     const info = buildTypeInfo(expr);
     const src = compileToSource(expr, { typeInfo: info });
@@ -1310,10 +1528,10 @@ describe("adversarial optimizer", () => {
       [
         "__native",
         "array_map",
-        "xs",
-        ["fn", ["x"], ["do", ["perform", "Log", "x"], ["+", "x", 1]]],
+        ["var", "xs"],
+        ["fn", ["x"], ["do", ["perform", "Log", ["var", "x"]], ["+", ["var", "x"], 1]]],
       ],
-      ["fn", ["y"], ["*", "y", 2]],
+      ["fn", ["y"], ["*", ["var", "y"], 2]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1327,10 +1545,10 @@ describe("adversarial optimizer", () => {
       [
         "__native",
         "array_filter",
-        "xs",
-        ["fn", ["x"], ["do", ["perform", "Log", "x"], [">", "x", 0]]],
+        ["var", "xs"],
+        ["fn", ["x"], ["do", ["perform", "Log", ["var", "x"]], [">", ["var", "x"], 0]]],
       ],
-      ["fn", ["y"], ["*", "y", 2]],
+      ["fn", ["y"], ["*", ["var", "y"], 2]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1346,10 +1564,10 @@ describe("adversarial optimizer", () => {
       [
         "__native",
         "array_map",
-        "xs",
-        ["fn", ["x"], ["do", ["perform", "Log", "x"], ["+", "x", 1]]],
+        ["var", "xs"],
+        ["fn", ["x"], ["do", ["perform", "Log", ["var", "x"]], ["+", ["var", "x"], 1]]],
       ],
-      ["fn", ["y"], [">", "y", 0]],
+      ["fn", ["y"], [">", ["var", "y"], 0]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1365,10 +1583,10 @@ describe("adversarial optimizer", () => {
       [
         "__native",
         "array_filter",
-        "xs",
-        ["fn", ["x"], ["do", ["perform", "Log", "x"], [">", "x", 0]]],
+        ["var", "xs"],
+        ["fn", ["x"], ["do", ["perform", "Log", ["var", "x"]], [">", ["var", "x"], 0]]],
       ],
-      ["fn", ["y"], ["<", "y", 100]],
+      ["fn", ["y"], ["<", ["var", "y"], 100]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1382,10 +1600,10 @@ describe("adversarial optimizer", () => {
       [
         "__native",
         "array_map",
-        "xs",
-        ["fn", ["x"], ["do", ["perform", "Log", "x"], ["+", "x", 1]]],
+        ["var", "xs"],
+        ["fn", ["x"], ["do", ["perform", "Log", ["var", "x"]], ["+", ["var", "x"], 1]]],
       ],
-      ["fn", ["a", "b"], ["+", "a", "b"]],
+      ["fn", ["a", "b"], ["+", ["var", "a"], ["var", "b"]]],
       0,
     ];
     const info = buildTypeInfo(expr);
@@ -1400,8 +1618,8 @@ describe("adversarial optimizer", () => {
     const expr: Expr = [
       "__native",
       "array_map",
-      ["__native", "array_map", "xs", ["fn", ["x"], ["+", "x", 1]]],
-      ["fn", ["y"], ["do", ["perform", "Log", "y"], ["*", "y", 2]]],
+      ["__native", "array_map", ["var", "xs"], ["fn", ["x"], ["+", ["var", "x"], 1]]],
+      ["fn", ["y"], ["do", ["perform", "Log", ["var", "y"]], ["*", ["var", "y"], 2]]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);
@@ -1427,17 +1645,17 @@ describe("adversarial optimizer", () => {
             ["opt"],
             [
               "match",
-              "opt",
+              ["var", "opt"],
               [["None"], 0],
               [
                 ["Some", "f"],
-                ["call", "f", ["None"]],
+                ["call", ["var", "f"], ["None"]],
               ],
             ],
           ],
         ],
       ],
-      ["call", "f", ["Some", ["fn", ["_x"], 42]]],
+      ["call", ["var", "f"], ["Some", ["fn", ["_x"], 42]]],
     ];
     // Whatever TCO does (transform or leave alone), compiling and running
     // must yield the right answer (the inner fn ignores its argument and
@@ -1502,21 +1720,25 @@ describe("adversarial optimizer", () => {
             ["g", "ys", "acc", "k"],
             [
               "if",
-              ["==", "k", ["count", "ys"]],
-              "acc",
+              ["==", ["var", "k"], ["count", ["var", "ys"]]],
+              ["var", "acc"],
               [
                 "call",
-                "my-reduce",
-                "g",
-                "ys",
-                ["call", "g", "acc", ["array-get", "ys", "k"]],
-                ["+", "k", 1],
+                ["var", "my-reduce"],
+                ["var", "g"],
+                ["var", "ys"],
+                ["call", ["var", "g"], ["var", "acc"], ["array-get", ["var", "ys"], ["var", "k"]]],
+                ["+", ["var", "k"], 1],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["g", "init", "ys"], ["call", "my-reduce", "g", "ys", "init", 0]],
+      [
+        "fn",
+        ["g", "init", "ys"],
+        ["call", ["var", "my-reduce"], ["var", "g"], ["var", "ys"], ["var", "init"], 0],
+      ],
     ];
     let e = tco(userReduce);
     e = optimize(e, CONSTANT_FOLDING_RULES);
@@ -1535,7 +1757,11 @@ describe("adversarial optimizer", () => {
   it("inlining exposes a new constant that gets folded by the re-fold pass", () => {
     // let id = (fn [x] x) in (+ (call id 40) 2)
     // Inlining the call exposes (+ 40 2), which the second fold pass simplifies to 42.
-    const expr: Expr = ["let", [["id", ["fn", ["x"], "x"]]], ["+", ["call", "id", 40], 2]];
+    const expr: Expr = [
+      "let",
+      [["id", ["fn", ["x"], ["var", "x"]]]],
+      ["+", ["call", ["var", "id"], 40], 2],
+    ];
     let e = tco(expr);
     e = optimize(e, CONSTANT_FOLDING_RULES);
     e = inlineSmallFunctions(e);
@@ -1557,21 +1783,25 @@ describe("adversarial optimizer", () => {
             ["g", "ys", "out", "k"],
             [
               "if",
-              ["==", "k", ["count", "ys"]],
-              "out",
+              ["==", ["var", "k"], ["count", ["var", "ys"]]],
+              ["var", "out"],
               [
                 "call",
-                "my-map",
-                "g",
-                "ys",
-                ["array-push", "out", ["call", "g", ["array-get", "ys", "k"]]],
-                ["+", "k", 1],
+                ["var", "my-map"],
+                ["var", "g"],
+                ["var", "ys"],
+                [
+                  "array-push",
+                  ["var", "out"],
+                  ["call", ["var", "g"], ["array-get", ["var", "ys"], ["var", "k"]]],
+                ],
+                ["+", ["var", "k"], 1],
               ],
             ],
           ],
         ],
       ],
-      ["fn", ["g", "ys"], ["call", "my-map", "g", "ys", ["array"], 0]],
+      ["fn", ["g", "ys"], ["call", ["var", "my-map"], ["var", "g"], ["var", "ys"], ["array"], 0]],
     ];
     const afterTco = tco(userMap);
     expect(hasOp(afterTco, "__loop")).toBe(true);
@@ -1617,7 +1847,7 @@ describe("adversarial optimizer", () => {
 
   // 11. Empty array: map(f, []) evaluates to [] after optimization.
   it("map(f, []) optimizes and evaluates to []", () => {
-    const expr: Expr = ["__native", "array_map", ["array"], ["fn", ["x"], ["+", "x", 1]]];
+    const expr: Expr = ["__native", "array_map", ["array"], ["fn", ["x"], ["+", ["var", "x"], 1]]];
     const info = buildTypeInfo(expr);
     const fn = compile(expr, { typeInfo: info });
     expect(fn({})).toEqual([]);
@@ -1631,10 +1861,10 @@ describe("adversarial optimizer", () => {
       [
         "__native",
         "array_map",
-        ["__native", "array_map", "xs", ["fn", ["a"], ["+", "a", 1]]],
-        ["fn", ["b"], ["*", "b", 2]],
+        ["__native", "array_map", ["var", "xs"], ["fn", ["a"], ["+", ["var", "a"], 1]]],
+        ["fn", ["b"], ["*", ["var", "b"], 2]],
       ],
-      ["fn", ["c"], ["-", "c", 3]],
+      ["fn", ["c"], ["-", ["var", "c"], 3]],
     ];
     const info = buildTypeInfo(expr);
     const fused = fuseLoops(expr, info);

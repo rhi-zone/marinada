@@ -51,11 +51,11 @@ describe("atoms", () => {
 
   it("known variable → its type", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: INT });
-    expect(typecheck("x", env)).toEqual(ok(INT));
+    expect(typecheck(["var", "x"], env)).toEqual(ok(INT));
   });
 
   it("unknown variable → error", () => {
-    const result = typecheck("missing");
+    const result = typecheck(["var", "missing"]);
     expect(result).toEqual(err("UNDEFINED_VAR"));
   });
 });
@@ -85,23 +85,23 @@ describe("arithmetic", () => {
   // OTHER side under HM (not unknown — that would poison inference).
   it("unknown + int → int (consistent unification, no error)", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: UNKNOWN });
-    expect(typecheck(["+", "x", 1], env)).toEqual(ok(INT));
-    expect(typecheck(["+", 1, "x"], env)).toEqual(ok(INT));
+    expect(typecheck(["+", ["var", "x"], 1], env)).toEqual(ok(INT));
+    expect(typecheck(["+", 1, ["var", "x"]], env)).toEqual(ok(INT));
   });
 
   it("unknown + unknown → unknown (no error)", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: UNKNOWN });
-    expect(typecheck(["+", "x", "x"], env)).toEqual(ok(UNKNOWN));
+    expect(typecheck(["+", ["var", "x"], ["var", "x"]], env)).toEqual(ok(UNKNOWN));
   });
 
   it("string in arithmetic → TYPE_MISMATCH", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["+", "s", 1], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["+", ["var", "s"], 1], env)).toEqual(err("TYPE_MISMATCH"));
   });
 
   it("string right operand → TYPE_MISMATCH", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["+", 1, "s"], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["+", 1, ["var", "s"]], env)).toEqual(err("TYPE_MISMATCH"));
   });
 
   it("subtraction", () => {
@@ -154,12 +154,12 @@ describe("comparison", () => {
 
   it("< with unknown → bool (no error)", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: UNKNOWN });
-    expect(typecheck(["<", "x", 1], env)).toEqual(ok(BOOL));
+    expect(typecheck(["<", ["var", "x"], 1], env)).toEqual(ok(BOOL));
   });
 
   it("< with string → TYPE_MISMATCH", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["<", "s", 1], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["<", ["var", "s"], 1], env)).toEqual(err("TYPE_MISMATCH"));
   });
 });
 
@@ -180,7 +180,7 @@ describe("logic", () => {
 
   it("and with unknown → bool (no error)", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: UNKNOWN });
-    expect(typecheck(["and", "x", true], env)).toEqual(ok(BOOL));
+    expect(typecheck(["and", ["var", "x"], true], env)).toEqual(ok(BOOL));
   });
 
   it("and with int → TYPE_MISMATCH", () => {
@@ -207,7 +207,7 @@ describe("if", () => {
 
   it("if with unknown cond → no error", () => {
     const env = EMPTY_TYPE_ENV.extend({ c: UNKNOWN });
-    expect(typecheck(["if", "c", 1, 2], env)).toEqual(ok(INT));
+    expect(typecheck(["if", ["var", "c"], 1, 2], env)).toEqual(ok(INT));
   });
 
   it("if with non-bool cond → TYPE_MISMATCH", () => {
@@ -220,7 +220,7 @@ describe("if", () => {
 
   it("if branch with unknown silently coexists", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: UNKNOWN });
-    expect(typecheck(["if", true, "x", 1], env)).toEqual(ok(INT));
+    expect(typecheck(["if", true, ["var", "x"], 1], env)).toEqual(ok(INT));
   });
 });
 
@@ -238,11 +238,11 @@ describe("do", () => {
 
 describe("let", () => {
   it("let binding type propagates to body", () => {
-    expect(typecheck(["let", [["x", 42]], "x"])).toEqual(ok(INT));
+    expect(typecheck(["let", [["x", 42]], ["var", "x"]])).toEqual(ok(INT));
   });
 
   it("let with float binding", () => {
-    expect(typecheck(["let", [["x", 3.14]], "x"])).toEqual(ok(FLOAT));
+    expect(typecheck(["let", [["x", 3.14]], ["var", "x"]])).toEqual(ok(FLOAT));
   });
 
   it("let binding used in arithmetic", () => {
@@ -253,14 +253,16 @@ describe("let", () => {
           ["x", 1],
           ["y", 2],
         ],
-        ["+", "x", "y"],
+        ["+", ["var", "x"], ["var", "y"]],
       ]),
     ).toEqual(ok(INT));
   });
 
   it("let with string binding in arithmetic → TYPE_MISMATCH", () => {
     const env = EMPTY_TYPE_ENV.extend({ strVal: STRING });
-    expect(typecheck(["let", [["s", "strVal"]], ["+", "s", 1]], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["let", [["s", ["var", "strVal"]]], ["+", ["var", "s"], 1]], env)).toEqual(
+      err("TYPE_MISMATCH"),
+    );
   });
 
   it("let sequential binding (second can use first)", () => {
@@ -269,9 +271,9 @@ describe("let", () => {
         "let",
         [
           ["x", 1],
-          ["y", ["+", "x", 1]],
+          ["y", ["+", ["var", "x"], 1]],
         ],
-        "y",
+        ["var", "y"],
       ]),
     ).toEqual(ok(INT));
   });
@@ -280,8 +282,8 @@ describe("let", () => {
     // ["let", [["id", ["fn", ["x"], "x"]]], ["if", ["call", "id", true], ["call", "id", 1], 0]]
     const result = typecheck([
       "let",
-      [["id", ["fn", ["x"], "x"]]],
-      ["if", ["call", "id", true], ["call", "id", 1], 0],
+      [["id", ["fn", ["x"], ["var", "x"]]]],
+      ["if", ["call", ["var", "id"], true], ["call", ["var", "id"], 1], 0],
     ]);
     expect(result).toEqual(ok(INT));
   });
@@ -291,15 +293,19 @@ describe("let", () => {
 
 describe("letrec", () => {
   it("letrec self-recursive fn typechecks", () => {
-    const result = typecheck(["letrec", [["f", ["fn", ["x"], ["call", "f", "x"]]]], "f"]);
+    const result = typecheck([
+      "letrec",
+      [["f", ["fn", ["x"], ["call", ["var", "f"], ["var", "x"]]]]],
+      ["var", "f"],
+    ]);
     expect(result.ok).toBe(true);
   });
 
   it("letrec generalizes — recursive identity is polymorphic at use sites", () => {
     const result = typecheck([
       "letrec",
-      [["id", ["fn", ["x"], "x"]]],
-      ["if", ["call", "id", true], ["call", "id", 1], 0],
+      [["id", ["fn", ["x"], ["var", "x"]]]],
+      ["if", ["call", ["var", "id"], true], ["call", ["var", "id"], 1], 0],
     ]);
     expect(result).toEqual(ok(INT));
   });
@@ -309,7 +315,7 @@ describe("letrec", () => {
 
 describe("fn", () => {
   it("fn with unannotated params is polymorphic over fresh vars", () => {
-    const result = typecheck(["fn", ["x"], "x"]);
+    const result = typecheck(["fn", ["x"], ["var", "x"]]);
     expect(result.ok).toBe(true);
     if (result.ok) {
       // Identity: fn(a) -> a
@@ -318,7 +324,7 @@ describe("fn", () => {
   });
 
   it("fn with annotated params infers return type", () => {
-    const result = typecheck(["fn", [["x", "int"]], ["+", "x", 1]]);
+    const result = typecheck(["fn", [["x", "int"]], ["+", ["var", "x"], 1]]);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(prettyType(result.type)).toBe("fn(int) -> int");
@@ -327,7 +333,7 @@ describe("fn", () => {
 
   it("fn body type errors are reported", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    const result = typecheck(["fn", [["x", "int"]], ["+", "x", "s"]], env);
+    const result = typecheck(["fn", [["x", "int"]], ["+", ["var", "x"], ["var", "s"]]], env);
     expect(result).toEqual(err("TYPE_MISMATCH"));
   });
 });
@@ -337,12 +343,12 @@ describe("call", () => {
     const env = EMPTY_TYPE_ENV.extend({
       f: { kind: "fn", params: [INT], ret: INT } as MType,
     });
-    expect(typecheck(["call", "f", 1], env)).toEqual(ok(INT));
+    expect(typecheck(["call", ["var", "f"], 1], env)).toEqual(ok(INT));
   });
 
   it("call unknown fn → fresh result var (silently passes)", () => {
     const env = EMPTY_TYPE_ENV.extend({ f: UNKNOWN });
-    const result = typecheck(["call", "f", 1], env);
+    const result = typecheck(["call", ["var", "f"], 1], env);
     expect(result.ok).toBe(true);
     // Result is a fresh type var (printed as "a" after alpha-rename).
     if (result.ok) {
@@ -354,7 +360,7 @@ describe("call", () => {
     const env = EMPTY_TYPE_ENV.extend({
       f: { kind: "fn", params: [INT], ret: INT } as MType,
     });
-    expect(typecheck(["call", "f", 1, 2], env)).toEqual(err("ARITY_ERROR"));
+    expect(typecheck(["call", ["var", "f"], 1, 2], env)).toEqual(err("ARITY_ERROR"));
   });
 
   it("call with wrong arg type → TYPE_MISMATCH", () => {
@@ -362,12 +368,12 @@ describe("call", () => {
       f: { kind: "fn", params: [INT], ret: INT } as MType,
       s: STRING,
     });
-    expect(typecheck(["call", "f", "s"], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["call", ["var", "f"], ["var", "s"]], env)).toEqual(err("TYPE_MISMATCH"));
   });
 
   it("call inline fn literal — HM unifies x with 5 → int", () => {
     // Under HM, fn(x) -> x+1 applied to 5 unifies x with int → return type int.
-    const result = typecheck(["call", ["fn", ["x"], ["+", "x", 1]], 5]);
+    const result = typecheck(["call", ["fn", ["x"], ["+", ["var", "x"], 1]], 5]);
     expect(result).toEqual(ok(INT));
   });
 });
@@ -378,20 +384,20 @@ describe("unknown propagation", () => {
   it("unknown in any position suppresses type errors", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: UNKNOWN });
     // unknown + unknown → unknown (no constraints, no errors)
-    expect(typecheck(["+", "x", "x"], env)).toEqual(ok(UNKNOWN));
+    expect(typecheck(["+", ["var", "x"], ["var", "x"]], env)).toEqual(ok(UNKNOWN));
     // unknown and unknown → bool
-    expect(typecheck(["and", "x", "x"], env)).toEqual(ok(BOOL));
+    expect(typecheck(["and", ["var", "x"], ["var", "x"]], env)).toEqual(ok(BOOL));
   });
 
   it("unknown variable in if condition is ok", () => {
     const env = EMPTY_TYPE_ENV.extend({ c: UNKNOWN });
-    expect(typecheck(["if", "c", 1, 2], env)).toEqual(ok(INT));
+    expect(typecheck(["if", ["var", "c"], 1, 2], env)).toEqual(ok(INT));
   });
 
   it("unknown in comparison is ok", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: UNKNOWN });
-    expect(typecheck(["<", "x", 1], env)).toEqual(ok(BOOL));
-    expect(typecheck(["==", "x", "x"], env)).toEqual(ok(BOOL));
+    expect(typecheck(["<", ["var", "x"], 1], env)).toEqual(ok(BOOL));
+    expect(typecheck(["==", ["var", "x"], ["var", "x"]], env)).toEqual(ok(BOOL));
   });
 });
 
@@ -399,7 +405,9 @@ describe("unknown propagation", () => {
 
 describe("untyped", () => {
   it("untyped returns unknown without checking inner", () => {
-    expect(typecheck(["untyped", ["+", "undefined_var", "also_undefined"]])).toEqual(ok(UNKNOWN));
+    expect(
+      typecheck(["untyped", ["+", ["var", "undefined_var"], ["var", "also_undefined"]]]),
+    ).toEqual(ok(UNKNOWN));
   });
 
   it("untyped with wrong arg count → ARITY_ERROR", () => {
@@ -415,30 +423,32 @@ describe("array ops", () => {
   });
 
   it("array of mixed types → TYPE_MISMATCH", () => {
-    expect(typecheck(["array", 1, "x"])).toEqual(err("UNDEFINED_VAR")); // "x" var lookup
+    expect(typecheck(["array", 1, ["var", "x"]])).toEqual(err("UNDEFINED_VAR")); // "x" var lookup
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["array", 1, "s"], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["array", 1, ["var", "s"]], env)).toEqual(err("TYPE_MISMATCH"));
   });
 
   it("array-len → int", () => {
     const env = EMPTY_TYPE_ENV.extend({
       a: { kind: "array", elem: INT } as MType,
     });
-    expect(typecheck(["array-len", "a"], env)).toEqual(ok(INT));
+    expect(typecheck(["array-len", ["var", "a"]], env)).toEqual(ok(INT));
   });
 
   it("array-get → element type", () => {
     const env = EMPTY_TYPE_ENV.extend({
       a: { kind: "array", elem: INT } as MType,
     });
-    expect(typecheck(["array-get", "a", 0], env)).toEqual(ok(INT));
+    expect(typecheck(["array-get", ["var", "a"], 0], env)).toEqual(ok(INT));
   });
 
   it("array-push preserves element type", () => {
     const env = EMPTY_TYPE_ENV.extend({
       a: { kind: "array", elem: INT } as MType,
     });
-    expect(typecheck(["array-push", "a", 5], env)).toEqual(ok({ kind: "array", elem: INT }));
+    expect(typecheck(["array-push", ["var", "a"], 5], env)).toEqual(
+      ok({ kind: "array", elem: INT }),
+    );
   });
 
   it("array-push with wrong elem type → TYPE_MISMATCH", () => {
@@ -446,7 +456,9 @@ describe("array ops", () => {
       a: { kind: "array", elem: INT } as MType,
       s: STRING,
     });
-    expect(typecheck(["array-push", "a", "s"], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["array-push", ["var", "a"], ["var", "s"]], env)).toEqual(
+      err("TYPE_MISMATCH"),
+    );
   });
 
   it("array-map fn(a)->b array<a> → array<b>", () => {
@@ -454,7 +466,9 @@ describe("array ops", () => {
       f: { kind: "fn", params: [INT], ret: BOOL } as MType,
       arr: { kind: "array", elem: INT } as MType,
     });
-    expect(typecheck(["array-map", "f", "arr"], env)).toEqual(ok({ kind: "array", elem: BOOL }));
+    expect(typecheck(["array-map", ["var", "f"], ["var", "arr"]], env)).toEqual(
+      ok({ kind: "array", elem: BOOL }),
+    );
   });
 
   it("array-map with non-array → TYPE_MISMATCH", () => {
@@ -462,7 +476,7 @@ describe("array ops", () => {
       f: { kind: "fn", params: [INT], ret: BOOL } as MType,
       x: INT,
     });
-    expect(typecheck(["array-map", "f", "x"], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["array-map", ["var", "f"], ["var", "x"]], env)).toEqual(err("TYPE_MISMATCH"));
   });
 
   it("array-filter preserves element type", () => {
@@ -470,7 +484,7 @@ describe("array ops", () => {
       pred: { kind: "fn", params: [INT], ret: BOOL } as MType,
       arr: { kind: "array", elem: INT } as MType,
     });
-    expect(typecheck(["array-filter", "pred", "arr"], env)).toEqual(
+    expect(typecheck(["array-filter", ["var", "pred"], ["var", "arr"]], env)).toEqual(
       ok({ kind: "array", elem: INT }),
     );
   });
@@ -480,14 +494,14 @@ describe("array ops", () => {
       f: { kind: "fn", params: [INT, INT], ret: INT } as MType,
       arr: { kind: "array", elem: INT } as MType,
     });
-    expect(typecheck(["array-reduce", "f", 0, "arr"], env)).toEqual(ok(INT));
+    expect(typecheck(["array-reduce", ["var", "f"], 0, ["var", "arr"]], env)).toEqual(ok(INT));
   });
 
   it("count array → int", () => {
     const env = EMPTY_TYPE_ENV.extend({
       arr: { kind: "array", elem: INT } as MType,
     });
-    expect(typecheck(["count", "arr"], env)).toEqual(ok(INT));
+    expect(typecheck(["count", ["var", "arr"]], env)).toEqual(ok(INT));
   });
 
   it("count non-array → TYPE_MISMATCH", () => {
@@ -500,7 +514,7 @@ describe("array ops", () => {
 describe("string ops", () => {
   it("str-concat strings → string", () => {
     const env = EMPTY_TYPE_ENV.extend({ a: STRING, b: STRING });
-    expect(typecheck(["str-concat", "a", "b"], env)).toEqual(ok(STRING));
+    expect(typecheck(["str-concat", ["var", "a"], ["var", "b"]], env)).toEqual(ok(STRING));
   });
 
   it("str-concat non-string → TYPE_MISMATCH", () => {
@@ -509,22 +523,24 @@ describe("string ops", () => {
 
   it("str-slice string int int → string", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["str-slice", "s", 0, 3], env)).toEqual(ok(STRING));
+    expect(typecheck(["str-slice", ["var", "s"], 0, 3], env)).toEqual(ok(STRING));
   });
 
   it("str-len string → int", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["str-len", "s"], env)).toEqual(ok(INT));
+    expect(typecheck(["str-len", ["var", "s"]], env)).toEqual(ok(INT));
   });
 
   it("str-upper string → string", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["str-upper", "s"], env)).toEqual(ok(STRING));
+    expect(typecheck(["str-upper", ["var", "s"]], env)).toEqual(ok(STRING));
   });
 
   it("str-split string string → array<string>", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING, sep: STRING });
-    expect(typecheck(["str-split", "s", "sep"], env)).toEqual(ok({ kind: "array", elem: STRING }));
+    expect(typecheck(["str-split", ["var", "s"], ["var", "sep"]], env)).toEqual(
+      ok({ kind: "array", elem: STRING }),
+    );
   });
 
   it("to-string any → string", () => {
@@ -534,7 +550,7 @@ describe("string ops", () => {
 
   it("parse-int string → int (Phase 1: no Option type yet)", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["parse-int", "s"], env)).toEqual(ok(INT));
+    expect(typecheck(["parse-int", ["var", "s"]], env)).toEqual(ok(INT));
   });
 
   it("parse-int non-string → TYPE_MISMATCH", () => {
@@ -551,7 +567,7 @@ describe("Phase 4+ ops fail loudly", () => {
 
   it("match on unregistered variant → UNKNOWN_VARIANT", () => {
     const env = EMPTY_TYPE_ENV.extend({ v: UNKNOWN });
-    expect(typecheck(["match", "v", [["Tag"], 42]], env)).toEqual(err("UNKNOWN_VARIANT"));
+    expect(typecheck(["match", ["var", "v"], [["Tag"], 42]], env)).toEqual(err("UNKNOWN_VARIANT"));
   });
 });
 
@@ -566,7 +582,7 @@ describe("Phase 4: perform", () => {
       ["perform", "Async", 42],
       [
         ["Async", "v", "k"],
-        ["call", "k", "v"],
+        ["call", ["var", "k"], ["var", "v"]],
       ],
     ]);
     expect(result.ok).toBe(true);
@@ -578,10 +594,10 @@ describe("Phase 4: perform", () => {
     const result = typecheck(
       [
         "handle",
-        ["do", ["perform", "MyEff", 1], ["perform", "MyEff", "s"]],
+        ["do", ["perform", "MyEff", 1], ["perform", "MyEff", ["var", "s"]]],
         [
           ["MyEff", "v", "k"],
-          ["call", "k", "v"],
+          ["call", ["var", "k"], ["var", "v"]],
         ],
       ],
       env,
@@ -591,7 +607,7 @@ describe("Phase 4: perform", () => {
 
   it("unhandled perform propagates effect through fn into outer type", () => {
     // A function that performs an effect carries it in its effect row.
-    const result = typecheck(["fn", ["x"], ["perform", "Log", "x"]]);
+    const result = typecheck(["fn", ["x"], ["perform", "Log", ["var", "x"]]]);
     expect(result.ok).toBe(true);
     if (result.ok) {
       const s = prettyType(result.type);
@@ -601,7 +617,7 @@ describe("Phase 4: perform", () => {
   });
 
   it("pure function has no `!` annotation", () => {
-    const result = typecheck(["fn", ["x"], ["+", "x", 1]]);
+    const result = typecheck(["fn", ["x"], ["+", ["var", "x"], 1]]);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(prettyType(result.type)).not.toContain("!");
@@ -618,7 +634,7 @@ describe("Phase 4: handle", () => {
       ["+", 1, 2],
       [
         ["return", "x"],
-        ["*", "x", 2],
+        ["*", ["var", "x"], 2],
       ],
     ]);
     expect(result).toEqual(ok(INT));
@@ -637,9 +653,12 @@ describe("Phase 4: handle", () => {
       ["+", ["perform", "Ask", null], 5],
       [
         ["Ask", "_", "k"],
-        ["call", "k", 10],
+        ["call", ["var", "k"], 10],
       ],
-      [["return", "x"], "x"],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ]);
     expect(result).toEqual(ok(INT));
   });
@@ -652,12 +671,15 @@ describe("Phase 4: handle", () => {
       ["x"],
       [
         "handle",
-        ["perform", "Local", "x"],
+        ["perform", "Local", ["var", "x"]],
         [
           ["Local", "v", "k"],
-          ["call", "k", "v"],
+          ["call", ["var", "k"], ["var", "v"]],
         ],
-        [["return", "y"], "y"],
+        [
+          ["return", "y"],
+          ["var", "y"],
+        ],
       ],
     ]);
     expect(result.ok).toBe(true);
@@ -682,7 +704,7 @@ describe("Phase 4: handle", () => {
     const result = typecheck([
       "let",
       [["f", ["fn", [], ["perform", "Foo", null]]]],
-      ["fn", [], ["call", "f"]],
+      ["fn", [], ["call", ["var", "f"]]],
     ]);
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -696,7 +718,7 @@ describe("Phase 4: handle", () => {
 describe("records", () => {
   it("record literal → closed record type", () => {
     const env = EMPTY_TYPE_ENV.extend({ hello: STRING });
-    const result = typecheck(["record", ["x", 1], ["y", "hello"]], env);
+    const result = typecheck(["record", ["x", 1], ["y", ["var", "hello"]]], env);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(prettyType(result.type)).toBe("{x: int, y: string}");
@@ -723,7 +745,7 @@ describe("records", () => {
 
   it("get with non-string key still typechecks but loses precision", () => {
     const env = EMPTY_TYPE_ENV.extend({ r: UNKNOWN, k: STRING });
-    const result = typecheck(["get", "r", "k"], env);
+    const result = typecheck(["get", ["var", "r"], "k"], env);
     expect(result.ok).toBe(true);
   });
 
@@ -736,15 +758,20 @@ describe("records", () => {
   });
 
   it("set with wrong value type for existing key → TYPE_MISMATCH", () => {
-    const result = typecheck(["set", ["record", ["x", 1]], "x", "wrong"]);
+    const result = typecheck(["set", ["record", ["x", 1]], "x", ["var", "wrong"]]);
     expect(result).toEqual(err("UNDEFINED_VAR"));
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["set", ["record", ["x", 1]], "x", "s"], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["set", ["record", ["x", 1]], "x", ["var", "s"]], env)).toEqual(
+      err("TYPE_MISMATCH"),
+    );
   });
 
   it("merge of two closed records produces closed merged record", () => {
     const env = EMPTY_TYPE_ENV.extend({ hi: STRING });
-    const result = typecheck(["merge", ["record", ["x", 1]], ["record", ["y", "hi"]]], env);
+    const result = typecheck(
+      ["merge", ["record", ["x", 1]], ["record", ["y", ["var", "hi"]]]],
+      env,
+    );
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(prettyType(result.type)).toBe("{x: int, y: string}");
@@ -753,7 +780,7 @@ describe("records", () => {
 
   it("merge: b shadows a on conflict", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    const result = typecheck(["merge", ["record", ["x", 1]], ["record", ["x", "s"]]], env);
+    const result = typecheck(["merge", ["record", ["x", 1]], ["record", ["x", ["var", "s"]]]], env);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(prettyType(result.type)).toBe("{x: string}");
@@ -792,7 +819,7 @@ describe("records", () => {
 describe("row polymorphism", () => {
   it("function that gets `name` field works on any record with name", () => {
     // (fn (r) (get r "name"))
-    const result = typecheck(["fn", ["r"], ["get", "r", "name"]]);
+    const result = typecheck(["fn", ["r"], ["get", ["var", "r"], "name"]]);
     expect(result.ok).toBe(true);
     if (result.ok) {
       // Should be: fn({name: a | b}) -> a
@@ -811,11 +838,15 @@ describe("row polymorphism", () => {
     const result = typecheck(
       [
         "let",
-        [["getName", ["fn", ["r"], ["get", "r", "name"]]]],
+        [["getName", ["fn", ["r"], ["get", ["var", "r"], "name"]]]],
         [
           "array",
-          ["call", "getName", ["record", ["name", "alice"], ["age", 30]]],
-          ["call", "getName", ["record", ["name", "bob"], ["email", "addr"]]],
+          ["call", ["var", "getName"], ["record", ["name", ["var", "alice"]], ["age", 30]]],
+          [
+            "call",
+            ["var", "getName"],
+            ["record", ["name", ["var", "bob"]], ["email", ["var", "addr"]]],
+          ],
         ],
       ],
       env,
@@ -828,7 +859,7 @@ describe("row polymorphism", () => {
 
   it("get-in nested path", () => {
     const env = EMPTY_TYPE_ENV.extend({ alice: STRING });
-    const inner: Expr = ["record", ["name", "alice"]];
+    const inner: Expr = ["record", ["name", ["var", "alice"]]];
     const outer: Expr = ["record", ["user", inner]];
     const result = typecheck(["get-in", outer, ["array", "user", "name"]], env);
     expect(result).toEqual(ok(STRING));
@@ -841,7 +872,7 @@ describe("row polymorphism", () => {
   });
 
   it("fn that calls get and uses field as int constrains row field type", () => {
-    const result = typecheck(["fn", ["r"], ["+", ["get", "r", "n"], 1]]);
+    const result = typecheck(["fn", ["r"], ["+", ["get", ["var", "r"], "n"], 1]]);
     expect(result.ok).toBe(true);
     if (result.ok) {
       const s = prettyType(result.type);
@@ -859,13 +890,13 @@ describe("error collection", () => {
     // Both args to + are strings. After unifying ta=tb (string=string OK),
     // we still emit the TYPE_MISMATCH for the non-numeric resolved type.
     const env = EMPTY_TYPE_ENV.extend({ a: STRING, b: STRING });
-    const result = typecheck(["+", "a", "b"], env);
+    const result = typecheck(["+", ["var", "a"], ["var", "b"]], env);
     expect(result.ok).toBe(false);
   });
 
   it("nested errors all collected", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    const result = typecheck(["if", 1, ["+", "s", 1], 2], env);
+    const result = typecheck(["if", 1, ["+", ["var", "s"], 1], 2], env);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.errors.length).toBeGreaterThanOrEqual(2);
@@ -874,7 +905,7 @@ describe("error collection", () => {
 
   it("errors have path information", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    const result = typecheck(["+", "s", 1], env);
+    const result = typecheck(["+", ["var", "s"], 1], env);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       // First error is at path [1] or [2] depending on order.
@@ -884,7 +915,7 @@ describe("error collection", () => {
 
   it("errors have expected/got fields", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    const result = typecheck(["+", "s", 1], env);
+    const result = typecheck(["+", ["var", "s"], 1], env);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       const e = result.errors[0];
@@ -943,7 +974,7 @@ describe("typecheckModule", () => {
   });
 
   it("type error in module main", () => {
-    const result = typecheckModule({ main: "undefined_var" });
+    const result = typecheckModule({ main: ["var", "undefined_var"] });
     expect(result).toEqual(err("UNDEFINED_VAR"));
   });
 });
@@ -966,7 +997,7 @@ describe("edge cases", () => {
   it("variant constructor with subexpr errors propagated", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
     // Circle is unknown (no type def in scope). Inner arithmetic error still reported.
-    const result = typecheck(["Circle", ["+", "s", 1]], env);
+    const result = typecheck(["Circle", ["+", ["var", "s"], 1]], env);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       const codes = result.errors.map((e) => e.code);
@@ -996,7 +1027,7 @@ describe("Phase 3: variant constructors", () => {
   });
 
   it("Ok(string) → result<string, e>", () => {
-    const result = typecheck(["Ok", "s"], EMPTY_TYPE_ENV.extend({ s: STRING }));
+    const result = typecheck(["Ok", ["var", "s"]], EMPTY_TYPE_ENV.extend({ s: STRING }));
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(prettyType(result.type)).toMatch(/^result<string, [a-z]\d*>$/);
@@ -1042,7 +1073,7 @@ describe("Phase 3: variant constructors", () => {
           variants: [{ tag: "Circle", fields: [["radius", "float"]] }],
         },
       ],
-      main: ["Circle", "not-a-float"],
+      main: ["Circle", ["var", "not-a-float"]],
     });
     expect(result).toEqual(err("UNDEFINED_VAR"));
   });
@@ -1104,10 +1135,13 @@ describe("Phase 3: match", () => {
       main: [
         "match",
         ["Circle", 1.5],
-        [["Circle", "r"], "r"],
+        [
+          ["Circle", "r"],
+          ["var", "r"],
+        ],
         [
           ["Rect", "w", "h"],
-          ["*", "w", "h"],
+          ["*", ["var", "w"], ["var", "h"]],
         ],
       ],
     });
@@ -1122,7 +1156,7 @@ describe("Phase 3: match", () => {
         ["Some", 42],
         [
           ["Some", "x"],
-          ["+", "x", 1],
+          ["+", ["var", "x"], 1],
         ],
         [["None"], 0],
       ],
@@ -1139,7 +1173,14 @@ describe("Phase 3: match", () => {
           variants: [{ tag: "Circle", fields: [["r", "float"]] }, { tag: "Square" }],
         },
       ],
-      main: ["match", ["Circle", 1.5], [["Circle", "r"], "r"]],
+      main: [
+        "match",
+        ["Circle", 1.5],
+        [
+          ["Circle", "r"],
+          ["var", "r"],
+        ],
+      ],
     });
     expect(result).toEqual(err("NON_EXHAUSTIVE_MATCH"));
   });
@@ -1152,7 +1193,15 @@ describe("Phase 3: match", () => {
           variants: [{ tag: "Circle", fields: [["r", "float"]] }, { tag: "Square" }],
         },
       ],
-      main: ["match", ["Circle", 1.5], [["Circle", "r"], "r"], ["_", 9.99]],
+      main: [
+        "match",
+        ["Circle", 1.5],
+        [
+          ["Circle", "r"],
+          ["var", "r"],
+        ],
+        ["_", 9.99],
+      ],
     });
     expect(result.ok).toBe(true);
     if (result.ok) expect(prettyType(result.type)).toBe("float");
@@ -1168,32 +1217,74 @@ describe("Phase 3: match", () => {
 
   it("match on option exhaustively → ok", () => {
     const result = typecheckModule({
-      main: ["match", ["Some", 1], [["Some", "x"], "x"], [["None"], 0]],
+      main: [
+        "match",
+        ["Some", 1],
+        [
+          ["Some", "x"],
+          ["var", "x"],
+        ],
+        [["None"], 0],
+      ],
     });
     expect(result.ok).toBe(true);
   });
 
   it("match on option non-exhaustively → NON_EXHAUSTIVE_MATCH", () => {
     const result = typecheckModule({
-      main: ["match", ["Some", 1], [["Some", "x"], "x"]],
+      main: [
+        "match",
+        ["Some", 1],
+        [
+          ["Some", "x"],
+          ["var", "x"],
+        ],
+      ],
     });
     expect(result).toEqual(err("NON_EXHAUSTIVE_MATCH"));
   });
 
   it("match branch type mismatch → TYPE_MISMATCH", () => {
     const result = typecheckModule({
-      main: ["match", ["Some", 1], [["Some", "x"], "x"], [["None"], "not-an-int"]],
+      main: [
+        "match",
+        ["Some", 1],
+        [
+          ["Some", "x"],
+          ["var", "x"],
+        ],
+        [["None"], ["var", "not-an-int"]],
+      ],
     });
     expect(result).toEqual(err("UNDEFINED_VAR"));
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["match", ["Some", 1], [["Some", "x"], "x"], [["None"], "s"]], env)).toEqual(
-      err("TYPE_MISMATCH"),
-    );
+    expect(
+      typecheck(
+        [
+          "match",
+          ["Some", 1],
+          [
+            ["Some", "x"],
+            ["var", "x"],
+          ],
+          [["None"], ["var", "s"]],
+        ],
+        env,
+      ),
+    ).toEqual(err("TYPE_MISMATCH"));
   });
 
   it("match on result<int, string> exhaustively", () => {
     const result = typecheckModule({
-      main: ["match", ["Ok", 42], [["Ok", "x"], "x"], [["Err", "e"], 0]],
+      main: [
+        "match",
+        ["Ok", 42],
+        [
+          ["Ok", "x"],
+          ["var", "x"],
+        ],
+        [["Err", "e"], 0],
+      ],
     });
     expect(result.ok).toBe(true);
     if (result.ok) expect(prettyType(result.type)).toBe("int");
@@ -1213,7 +1304,10 @@ describe("Phase 3: match", () => {
         "handle",
         ["perform", "Error", 42],
         [["Error", "payload", "k"], 0],
-        [["return", "v"], "v"],
+        [
+          ["return", "v"],
+          ["var", "v"],
+        ],
       ],
     });
     expect(result.ok).toBe(true);
@@ -1241,13 +1335,13 @@ const CAP_PLUGIN: MType = {
 describe("Phase 5: capabilities and call.method", () => {
   it("call.method on Cap<Network> 'get' → string", () => {
     const env = EMPTY_TYPE_ENV.extend({ net: CAP_NETWORK, url: STRING });
-    const result = typecheck(["call.method", "net", "get", "url"], env);
+    const result = typecheck(["call.method", ["var", "net"], "get", ["var", "url"]], env);
     expect(result).toEqual(ok(STRING));
   });
 
   it("call.method on Cap<Storage> 'list' → array<string>", () => {
     const env = EMPTY_TYPE_ENV.extend({ st: CAP_STORAGE, prefix: STRING });
-    const result = typecheck(["call.method", "st", "list", "prefix"], env);
+    const result = typecheck(["call.method", ["var", "st"], "list", ["var", "prefix"]], env);
     expect(result.ok).toBe(true);
     if (result.ok) expect(prettyType(result.type)).toBe("array<string>");
   });
@@ -1258,46 +1352,60 @@ describe("Phase 5: capabilities and call.method", () => {
       k: STRING,
       v: STRING,
     });
-    const result = typecheck(["call.method", "st", "set", "k", "v"], env);
+    const result = typecheck(
+      ["call.method", ["var", "st"], "set", ["var", "k"], ["var", "v"]],
+      env,
+    );
     expect(result).toEqual(ok(NULL_T));
   });
 
   it("call.method on plugin-defined cap → unknown (gradual escape)", () => {
     const env = EMPTY_TYPE_ENV.extend({ cap: CAP_PLUGIN, x: STRING });
-    const result = typecheck(["call.method", "cap", "anything", "x"], env);
+    const result = typecheck(["call.method", ["var", "cap"], "anything", ["var", "x"]], env);
     expect(result).toEqual(ok(UNKNOWN));
   });
 
   it("call.method on unknown cap → unknown", () => {
     const env = EMPTY_TYPE_ENV.extend({ cap: UNKNOWN, x: STRING });
-    const result = typecheck(["call.method", "cap", "get", "x"], env);
+    const result = typecheck(["call.method", ["var", "cap"], "get", ["var", "x"]], env);
     expect(result).toEqual(ok(UNKNOWN));
   });
 
   it("call.method with unknown method name on known cap → TYPE_MISMATCH", () => {
     const env = EMPTY_TYPE_ENV.extend({ net: CAP_NETWORK, x: STRING });
-    expect(typecheck(["call.method", "net", "fly", "x"], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["call.method", ["var", "net"], "fly", ["var", "x"]], env)).toEqual(
+      err("TYPE_MISMATCH"),
+    );
   });
 
   it("call.method with arity mismatch → ARITY_ERROR", () => {
     const env = EMPTY_TYPE_ENV.extend({ net: CAP_NETWORK, url: STRING });
     // post takes (url, body) — calling with one arg is an arity error
-    expect(typecheck(["call.method", "net", "post", "url"], env)).toEqual(err("ARITY_ERROR"));
+    expect(typecheck(["call.method", ["var", "net"], "post", ["var", "url"]], env)).toEqual(
+      err("ARITY_ERROR"),
+    );
   });
 
   it("call.method with wrong arg type → TYPE_MISMATCH", () => {
     const env = EMPTY_TYPE_ENV.extend({ net: CAP_NETWORK });
-    expect(typecheck(["call.method", "net", "get", 42], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["call.method", ["var", "net"], "get", 42], env)).toEqual(
+      err("TYPE_MISMATCH"),
+    );
   });
 
   it("call.method on non-Cap value → TYPE_MISMATCH", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: INT, url: STRING });
-    expect(typecheck(["call.method", "x", "get", "url"], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["call.method", ["var", "x"], "get", ["var", "url"]], env)).toEqual(
+      err("TYPE_MISMATCH"),
+    );
   });
 
   it("call.method adds the method's effect to the ambient row", () => {
     const env = EMPTY_TYPE_ENV.extend({ net: CAP_NETWORK, url: STRING });
-    const result = typecheck(["fn", [], ["call.method", "net", "get", "url"]], env);
+    const result = typecheck(
+      ["fn", [], ["call.method", ["var", "net"], "get", ["var", "url"]]],
+      env,
+    );
     expect(result.ok).toBe(true);
     if (result.ok) {
       const s = prettyType(result.type);
@@ -1308,7 +1416,7 @@ describe("Phase 5: capabilities and call.method", () => {
 
   it("prettyType for Cap<Network> renders as Cap<Network>", () => {
     const env = EMPTY_TYPE_ENV.extend({ net: CAP_NETWORK });
-    const result = typecheck("net", env);
+    const result = typecheck(["var", "net"], env);
     expect(result.ok).toBe(true);
     if (result.ok) expect(prettyType(result.type)).toBe("Cap<Network>");
   });
@@ -1316,12 +1424,14 @@ describe("Phase 5: capabilities and call.method", () => {
   it("call.method requires method name as a string literal", () => {
     const env = EMPTY_TYPE_ENV.extend({ net: CAP_NETWORK, m: STRING });
     // Method name is a variable reference, not a literal — should error.
-    expect(typecheck(["call.method", "net", ["+", 1, 2], "x"], env)).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["call.method", ["var", "net"], ["+", 1, 2], ["var", "x"]], env)).toEqual(
+      err("TYPE_MISMATCH"),
+    );
   });
 
   it("call.method missing method name → ARITY_ERROR", () => {
     const env = EMPTY_TYPE_ENV.extend({ net: CAP_NETWORK });
-    expect(typecheck(["call.method", "net"], env)).toEqual(err("ARITY_ERROR"));
+    expect(typecheck(["call.method", ["var", "net"]], env)).toEqual(err("ARITY_ERROR"));
   });
 });
 
@@ -1337,14 +1447,22 @@ describe("HM: inference depth", () => {
     const result = typecheck([
       "let",
       [["a", 1]],
-      ["let", [["b", "a"]], ["let", [["c", "b"]], ["let", [["d", "c"]], ["+", "d", 1]]]],
+      [
+        "let",
+        [["b", ["var", "a"]]],
+        ["let", [["c", ["var", "b"]]], ["let", [["d", ["var", "c"]]], ["+", ["var", "d"], 1]]],
+      ],
     ]);
     expect(result).toEqual(ok(INT));
   });
 
   it("fn parameter type only constrained at deeply nested use site", () => {
     // x is used inside two `if`s plus an arithmetic op — must be int.
-    const result = typecheck(["fn", ["x"], ["if", true, ["if", true, ["+", "x", 1], 0], 0]]);
+    const result = typecheck([
+      "fn",
+      ["x"],
+      ["if", true, ["if", true, ["+", ["var", "x"], 1], 0], 0],
+    ]);
     expect(result.ok).toBe(true);
     if (result.ok) expect(prettyType(result.type)).toBe("fn(int) -> int");
   });
@@ -1355,8 +1473,12 @@ describe("HM: inference depth", () => {
     const result = typecheck(
       [
         "let",
-        [["id", ["fn", ["x"], "x"]]],
-        ["array", ["to-string", ["call", "id", 1]], ["call", "id", "hi"]],
+        [["id", ["fn", ["x"], ["var", "x"]]]],
+        [
+          "array",
+          ["to-string", ["call", ["var", "id"], 1]],
+          ["call", ["var", "id"], ["var", "hi"]],
+        ],
       ],
       env,
     );
@@ -1368,7 +1490,11 @@ describe("HM: inference depth", () => {
     // mk : fn(a) -> fn(b) -> a   (Church-style const).
     const env = EMPTY_TYPE_ENV.extend({ ig: STRING });
     const result = typecheck(
-      ["let", [["mk", ["fn", ["x"], ["fn", ["y"], "x"]]]], ["call", ["call", "mk", 1], "ig"]],
+      [
+        "let",
+        [["mk", ["fn", ["x"], ["fn", ["y"], ["var", "x"]]]]],
+        ["call", ["call", ["var", "mk"], 1], ["var", "ig"]],
+      ],
       env,
     );
     expect(result).toEqual(ok(INT));
@@ -1378,10 +1504,29 @@ describe("HM: inference depth", () => {
     const result = typecheck([
       "letrec",
       [
-        ["even", ["fn", ["n"], ["if", ["==", "n", 0], true, ["call", "odd", ["-", "n", 1]]]]],
-        ["odd", ["fn", ["n"], ["if", ["==", "n", 0], false, ["call", "even", ["-", "n", 1]]]]],
+        [
+          "even",
+          [
+            "fn",
+            ["n"],
+            ["if", ["==", ["var", "n"], 0], true, ["call", ["var", "odd"], ["-", ["var", "n"], 1]]],
+          ],
+        ],
+        [
+          "odd",
+          [
+            "fn",
+            ["n"],
+            [
+              "if",
+              ["==", ["var", "n"], 0],
+              false,
+              ["call", ["var", "even"], ["-", ["var", "n"], 1]],
+            ],
+          ],
+        ],
       ],
-      ["call", "even", 4],
+      ["call", ["var", "even"], 4],
     ]);
     expect(result).toEqual(ok(BOOL));
   });
@@ -1389,11 +1534,15 @@ describe("HM: inference depth", () => {
 
 describe("HM: unification edge cases", () => {
   it("occurs check: x applied to itself errors", () => {
-    expect(typecheck(["fn", ["x"], ["call", "x", "x"]])).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["fn", ["x"], ["call", ["var", "x"], ["var", "x"]]])).toEqual(
+      err("TYPE_MISMATCH"),
+    );
   });
 
   it("occurs check: cyclic record set with self errors", () => {
-    expect(typecheck(["fn", ["r"], ["set", "r", "self", "r"]])).toEqual(err("TYPE_MISMATCH"));
+    expect(typecheck(["fn", ["r"], ["set", ["var", "r"], "self", ["var", "r"]]])).toEqual(
+      err("TYPE_MISMATCH"),
+    );
   });
 
   it("two closed records with disjoint field sets fail to unify", () => {
@@ -1416,8 +1565,8 @@ describe("HM: unification edge cases", () => {
     // f reads x and y; passed a record with x,y,z extra — works.
     const result = typecheck([
       "let",
-      [["f", ["fn", ["r"], ["+", ["get", "r", "x"], ["get", "r", "y"]]]]],
-      ["call", "f", ["record", ["x", 1], ["y", 2], ["z", 3]]],
+      [["f", ["fn", ["r"], ["+", ["get", ["var", "r"], "x"], ["get", ["var", "r"], "y"]]]]],
+      ["call", ["var", "f"], ["record", ["x", 1], ["y", 2], ["z", 3]]],
     ]);
     expect(result).toEqual(ok(INT));
   });
@@ -1431,7 +1580,11 @@ describe("HM: unification edge cases", () => {
   it("type mismatch deep inside nested let reports a path", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
     const result = typecheck(
-      ["let", [["a", 1]], ["let", [["b", "a"]], ["let", [["c", "s"]], ["+", "c", 1]]]],
+      [
+        "let",
+        [["a", 1]],
+        ["let", [["b", ["var", "a"]]], ["let", [["c", ["var", "s"]]], ["+", ["var", "c"], 1]]],
+      ],
       env,
     );
     expect(result.ok).toBe(false);
@@ -1444,7 +1597,11 @@ describe("HM: unification edge cases", () => {
   it("two row types sharing some fields, differing in others, both open — unifies", () => {
     // Both fns read 'x' from their args; param rows have shared 'x' fields
     // and independent open tails.
-    const result = typecheck(["fn", ["a", "b"], ["+", ["get", "a", "x"], ["get", "b", "x"]]]);
+    const result = typecheck([
+      "fn",
+      ["a", "b"],
+      ["+", ["get", ["var", "a"], "x"], ["get", ["var", "b"], "x"]],
+    ]);
     expect(result.ok).toBe(true);
     if (result.ok) {
       // Each parameter has its own open tail; the shared field 'x' has
@@ -1461,26 +1618,30 @@ describe("HM: gradual typing boundary", () => {
   it("unknown in one branch of if does not infect the other branch", () => {
     const env = EMPTY_TYPE_ENV.extend({ u: UNKNOWN });
     // Then branch is unknown, else branch is concrete int.
-    const result = typecheck(["if", true, "u", 1], env);
+    const result = typecheck(["if", true, ["var", "u"], 1], env);
     expect(result).toEqual(ok(INT));
   });
 
   it("unknown function arg does not collapse fn return type", () => {
     // Function ignores its arg and returns a literal — return is concrete int.
     const env = EMPTY_TYPE_ENV.extend({ any: STRING });
-    const result = typecheck(["call", ["fn", [["x", "unknown"]], 42], "any"], env);
+    const result = typecheck(["call", ["fn", [["x", "unknown"]], 42], ["var", "any"]], env);
     expect(result).toEqual(ok(INT));
   });
 
   it("untyped → unknown; as int narrows it for arithmetic", () => {
-    const result = typecheck(["+", ["as", "int", ["untyped", "anything"]], 1]);
+    const result = typecheck(["+", ["as", "int", ["untyped", ["var", "anything"]]], 1]);
     expect(result).toEqual(ok(INT));
   });
 
   it("fn declared with unknown param accepts a concretely-typed arg", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
     const result = typecheck(
-      ["let", [["f", ["fn", [["x", "unknown"]], ["+", 1, 2]]]], ["call", "f", "s"]],
+      [
+        "let",
+        [["f", ["fn", [["x", "unknown"]], ["+", 1, 2]]]],
+        ["call", ["var", "f"], ["var", "s"]],
+      ],
       env,
     );
     expect(result).toEqual(ok(INT));
@@ -1488,7 +1649,7 @@ describe("HM: gradual typing boundary", () => {
 
   it("untyped silences all inner errors", () => {
     // Inner expression has UNDEFINED_VAR + arity, but untyped suppresses.
-    const result = typecheck(["untyped", ["+", "no", "such", "var"]]);
+    const result = typecheck(["untyped", ["+", ["var", "no"], ["var", "such"], ["var", "var"]]]);
     expect(result).toEqual(ok(UNKNOWN));
   });
 });
@@ -1497,8 +1658,8 @@ describe("HM: let-generalisation", () => {
   it("identity function generalises and is callable at int and bool", () => {
     const result = typecheck([
       "let",
-      [["id", ["fn", ["x"], "x"]]],
-      ["if", ["call", "id", true], ["call", "id", 1], 0],
+      [["id", ["fn", ["x"], ["var", "x"]]]],
+      ["if", ["call", ["var", "id"], true], ["call", ["var", "id"], 1], 0],
     ]);
     expect(result).toEqual(ok(INT));
   });
@@ -1509,11 +1670,11 @@ describe("HM: let-generalisation", () => {
     const result = typecheck(
       [
         "let",
-        [["rec", ["record", ["id", ["fn", ["x"], "x"]]]]],
+        [["rec", ["record", ["id", ["fn", ["x"], ["var", "x"]]]]]],
         [
           "array",
-          ["to-string", ["call", ["get", "rec", "id"], 1]],
-          ["call", ["get", "rec", "id"], "hi"],
+          ["to-string", ["call", ["get", ["var", "rec"], "id"], 1]],
+          ["call", ["get", ["var", "rec"], "id"], ["var", "hi"]],
         ],
       ],
       env,
@@ -1527,8 +1688,8 @@ describe("HM: let-generalisation", () => {
     const result = typecheck(
       [
         "let",
-        [["k", ["fn", ["x", "y"], "x"]]],
-        ["array", ["call", "k", 1, true], ["call", "k", 2, "ig"]],
+        [["k", ["fn", ["x", "y"], ["var", "x"]]]],
+        ["array", ["call", ["var", "k"], 1, true], ["call", ["var", "k"], 2, ["var", "ig"]]],
       ],
       env,
     );
@@ -1539,7 +1700,11 @@ describe("HM: let-generalisation", () => {
   it("non-generalised vars don't escape: lambda parameter is not polymorphic", () => {
     // Inside a fn, x's type is a single fresh var — using it at incompatible
     // types in the body must fail. (Compare against `let`, which generalises.)
-    const result = typecheck(["fn", ["id"], ["if", ["call", "id", true], ["call", "id", 1], 0]]);
+    const result = typecheck([
+      "fn",
+      ["id"],
+      ["if", ["call", ["var", "id"], true], ["call", ["var", "id"], 1], 0],
+    ]);
     // First call fixes id's param to bool; second call requires bool but
     // gets int → TYPE_MISMATCH.
     expect(result).toEqual(err("TYPE_MISMATCH"));
@@ -1556,11 +1721,15 @@ describe("HM: row polymorphism", () => {
     const result = typecheck(
       [
         "let",
-        [["getName", ["fn", ["r"], ["get", "r", "name"]]]],
+        [["getName", ["fn", ["r"], ["get", ["var", "r"], "name"]]]],
         [
           "array",
-          ["call", "getName", ["record", ["name", "a"], ["age", 30]]],
-          ["call", "getName", ["record", ["name", "b"], ["email", "addr"]]],
+          ["call", ["var", "getName"], ["record", ["name", ["var", "a"]], ["age", 30]]],
+          [
+            "call",
+            ["var", "getName"],
+            ["record", ["name", ["var", "b"]], ["email", ["var", "addr"]]],
+          ],
         ],
       ],
       env,
@@ -1571,23 +1740,27 @@ describe("HM: row polymorphism", () => {
 
   it("merge open + closed: open absorbs the closed fields", () => {
     // fn takes open r, merges with {extra: int} — result includes extra.
-    const result = typecheck(["fn", ["r"], ["merge", "r", ["record", ["extra", 42]]]]);
+    const result = typecheck(["fn", ["r"], ["merge", ["var", "r"], ["record", ["extra", 42]]]]);
     expect(result.ok).toBe(true);
   });
 
   it("get-in two levels works on literal nested records", () => {
     const env = EMPTY_TYPE_ENV.extend({ alice: STRING });
     const result = typecheck(
-      ["get-in", ["record", ["user", ["record", ["name", "alice"]]]], ["array", "user", "name"]],
+      [
+        "get-in",
+        ["record", ["user", ["record", ["name", ["var", "alice"]]]]],
+        ["array", "user", "name"],
+      ],
       env,
     );
     expect(result).toEqual(ok(STRING));
   });
 
   it("calling row-poly fn on a record missing required field errors", () => {
-    expect(typecheck(["call", ["fn", ["r"], ["get", "r", "x"]], ["record", ["y", 1]]])).toEqual(
-      err("TYPE_MISMATCH"),
-    );
+    expect(
+      typecheck(["call", ["fn", ["r"], ["get", ["var", "r"], "x"]], ["record", ["y", 1]]]),
+    ).toEqual(err("TYPE_MISMATCH"));
   });
 });
 
@@ -1607,10 +1780,10 @@ describe("HM: variants and DUs", () => {
       [["x", ["Some", 1]]],
       [
         "match",
-        "x",
+        ["var", "x"],
         [
           ["Some", "v"],
-          ["+", "v", 1],
+          ["+", ["var", "v"], 1],
         ],
         [["None"], 0],
       ],
@@ -1620,7 +1793,19 @@ describe("HM: variants and DUs", () => {
 
   it("match scrutinee type inferred purely from patterns", () => {
     // Param type isn't declared — inferred to option<int> from patterns.
-    const result = typecheck(["fn", ["o"], ["match", "o", [["Some", "x"], "x"], [["None"], 0]]]);
+    const result = typecheck([
+      "fn",
+      ["o"],
+      [
+        "match",
+        ["var", "o"],
+        [
+          ["Some", "x"],
+          ["var", "x"],
+        ],
+        [["None"], 0],
+      ],
+    ]);
     expect(result.ok).toBe(true);
     if (result.ok) expect(prettyType(result.type)).toBe("fn(option<int>) -> int");
   });
@@ -1628,14 +1813,29 @@ describe("HM: variants and DUs", () => {
   it("non-exhaustive match on option<T> missing None", () => {
     expect(
       typecheckModule({
-        main: ["match", ["Some", 1], [["Some", "x"], "x"]],
+        main: [
+          "match",
+          ["Some", 1],
+          [
+            ["Some", "x"],
+            ["var", "x"],
+          ],
+        ],
       }),
     ).toEqual(err("NON_EXHAUSTIVE_MATCH"));
   });
 
   it("non-exhaustive match with wildcard passes", () => {
     const result = typecheckModule({
-      main: ["match", ["Some", 1], [["Some", "x"], "x"], ["_", 0]],
+      main: [
+        "match",
+        ["Some", 1],
+        [
+          ["Some", "x"],
+          ["var", "x"],
+        ],
+        ["_", 0],
+      ],
     });
     expect(result.ok).toBe(true);
   });
@@ -1647,15 +1847,34 @@ describe("HM: variants and DUs", () => {
 
   it("match arm types must agree across branches", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["match", ["Some", 1], [["Some", "x"], "x"], [["None"], "s"]], env)).toEqual(
-      err("TYPE_MISMATCH"),
-    );
+    expect(
+      typecheck(
+        [
+          "match",
+          ["Some", 1],
+          [
+            ["Some", "x"],
+            ["var", "x"],
+          ],
+          [["None"], ["var", "s"]],
+        ],
+        env,
+      ),
+    ).toEqual(err("TYPE_MISMATCH"));
   });
 
   it("match with wrong pattern arity → ARITY_ERROR", () => {
-    expect(typecheck(["match", ["Some", 1], [["Some", "x", "y"], "x"], [["None"], 0]])).toEqual(
-      err("ARITY_ERROR"),
-    );
+    expect(
+      typecheck([
+        "match",
+        ["Some", 1],
+        [
+          ["Some", "x", "y"],
+          ["var", "x"],
+        ],
+        [["None"], 0],
+      ]),
+    ).toEqual(err("ARITY_ERROR"));
   });
 
   it("nested patterns: inner match on Some(Ok)/Err inside outer Some/None", () => {
@@ -1664,7 +1883,15 @@ describe("HM: variants and DUs", () => {
       ["Some", ["Ok", 1]],
       [
         ["Some", "x"],
-        ["match", "x", [["Ok", "v"], "v"], [["Err", "_"], 0]],
+        [
+          "match",
+          ["var", "x"],
+          [
+            ["Ok", "v"],
+            ["var", "v"],
+          ],
+          [["Err", "_"], 0],
+        ],
       ],
       [["None"], 0],
     ]);
@@ -1672,9 +1899,17 @@ describe("HM: variants and DUs", () => {
   });
 
   it("match on unrelated scrutinee type with variant pattern → TYPE_MISMATCH", () => {
-    expect(typecheck(["match", 1, [["Some", "x"], "x"], [["None"], 0]])).toEqual(
-      err("TYPE_MISMATCH"),
-    );
+    expect(
+      typecheck([
+        "match",
+        1,
+        [
+          ["Some", "x"],
+          ["var", "x"],
+        ],
+        [["None"], 0],
+      ]),
+    ).toEqual(err("TYPE_MISMATCH"));
   });
 
   it("match clause is not [pattern, body] → TYPE_MISMATCH", () => {
@@ -1712,12 +1947,15 @@ describe("HM: effects", () => {
       ["x"],
       [
         "handle",
-        ["perform", "Local", "x"],
+        ["perform", "Local", ["var", "x"]],
         [
           ["Local", "v", "k"],
-          ["call", "k", "v"],
+          ["call", ["var", "k"], ["var", "v"]],
         ],
-        [["return", "y"], "y"],
+        [
+          ["return", "y"],
+          ["var", "y"],
+        ],
       ],
     ]);
     expect(result.ok).toBe(true);
@@ -1733,7 +1971,7 @@ describe("HM: effects", () => {
         ["do", ["perform", "E1", 1], ["perform", "E2", 2]],
         [
           ["E1", "v", "k"],
-          ["call", "k", "v"],
+          ["call", ["var", "k"], ["var", "v"]],
         ],
       ],
     ]);
@@ -1750,9 +1988,9 @@ describe("HM: effects", () => {
       "let",
       [
         ["g", ["fn", [], ["perform", "Foo", null]]],
-        ["h", ["fn", [], ["call", "g"]]],
+        ["h", ["fn", [], ["call", ["var", "g"]]]],
       ],
-      ["fn", [], ["call", "h"]],
+      ["fn", [], ["call", ["var", "h"]]],
     ]);
     expect(result.ok).toBe(true);
     if (result.ok) expect(prettyType(result.type)).toContain("Foo");
@@ -1768,7 +2006,7 @@ describe("HM: effects", () => {
         ["+", ["perform", "Ask", null], 1],
         [
           ["Ask", "_", "k"],
-          ["call", "k", "wrong"],
+          ["call", ["var", "k"], ["var", "wrong"]],
         ],
       ],
       env,
@@ -1783,7 +2021,7 @@ describe("HM: effects", () => {
         ["perform", "Ask", null],
         [
           ["Ask", "_", "k"],
-          ["call", "k"],
+          ["call", ["var", "k"]],
         ],
       ]),
     ).toEqual(err("ARITY_ERROR"));
@@ -1801,7 +2039,7 @@ describe("HM: effects", () => {
       ["perform", "Yield", 1],
       [
         ["Yield", "v", "k"],
-        ["+", ["call", "k", "v"], ["call", "k", "v"]],
+        ["+", ["call", ["var", "k"], ["var", "v"]], ["call", ["var", "k"], ["var", "v"]]],
       ],
     ]);
     expect(result).toEqual(ok(INT));
@@ -1813,10 +2051,10 @@ describe("HM: effects", () => {
       typecheck(
         [
           "handle",
-          ["do", ["perform", "MyEff", 1], ["perform", "MyEff", "s"]],
+          ["do", ["perform", "MyEff", 1], ["perform", "MyEff", ["var", "s"]]],
           [
             ["MyEff", "v", "k"],
-            ["call", "k", "v"],
+            ["call", ["var", "k"], ["var", "v"]],
           ],
         ],
         env,
@@ -1858,7 +2096,9 @@ describe("HM: capabilities", () => {
       net: CAP_NETWORK_LOCAL,
       url: STRING,
     });
-    expect(typecheck(["str-len", ["call.method", "net", "get", "url"]], env)).toEqual(ok(INT));
+    expect(
+      typecheck(["str-len", ["call.method", ["var", "net"], "get", ["var", "url"]]], env),
+    ).toEqual(ok(INT));
   });
 
   it("two cap methods in sequence — both effects appear in the row", () => {
@@ -1873,7 +2113,11 @@ describe("HM: capabilities", () => {
       [
         "fn",
         [],
-        ["do", ["call.method", "net", "get", "url"], ["call.method", "st", "set", "k", "v"]],
+        [
+          "do",
+          ["call.method", ["var", "net"], "get", ["var", "url"]],
+          ["call.method", ["var", "st"], "set", ["var", "k"], ["var", "v"]],
+        ],
       ],
       env,
     );
@@ -1894,8 +2138,8 @@ describe("HM: capabilities", () => {
     const result = typecheck(
       [
         "let",
-        [["use", ["fn", [["c", "unknown"]], ["call.method", "c", "get", "url"]]]],
-        ["call", "use", "net"],
+        [["use", ["fn", [["c", "unknown"]], ["call.method", ["var", "c"], "get", ["var", "url"]]]]],
+        ["call", ["var", "use"], ["var", "net"]],
       ],
       env,
     );
@@ -1905,7 +2149,7 @@ describe("HM: capabilities", () => {
 
 describe("HM: error quality", () => {
   it("UNDEFINED_VAR carries a path", () => {
-    const result = typecheck(["+", "missing", 1]);
+    const result = typecheck(["+", ["var", "missing"], 1]);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       const e = result.errors.find((x) => x.code === "UNDEFINED_VAR");
@@ -1931,7 +2175,7 @@ describe("HM: error quality", () => {
   });
 
   it("NON_EXHAUSTIVE_MATCH when only None covered for option<T>", () => {
-    expect(typecheck(["fn", ["o"], ["match", "o", [["None"], 0]]])).toEqual(
+    expect(typecheck(["fn", ["o"], ["match", ["var", "o"], [["None"], 0]]])).toEqual(
       err("NON_EXHAUSTIVE_MATCH"),
     );
   });
@@ -1942,7 +2186,7 @@ describe("HM: error quality", () => {
 
   it("nested error inside fn body has a nested path", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    const result = typecheck(["fn", [["x", "int"]], ["+", "x", "s"]], env);
+    const result = typecheck(["fn", [["x", "int"]], ["+", ["var", "x"], ["var", "s"]]], env);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       // The body is at index 2 of the fn expr; the bad arg is at [2, 2].
@@ -1970,7 +2214,7 @@ describe("HM: error quality", () => {
 
   it("error has expected/got fields populated", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    const result = typecheck(["+", "s", 1], env);
+    const result = typecheck(["+", ["var", "s"], 1], env);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       const e = result.errors[0];
@@ -1981,7 +2225,7 @@ describe("HM: error quality", () => {
 
   it("multiple errors are collected, not short-circuited", () => {
     // Two unrelated errors: undefined var and arity error.
-    const result = typecheck(["if", "undef1", ["+", 1], 2]);
+    const result = typecheck(["if", ["var", "undef1"], ["+", 1], 2]);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       const codes = new Set(result.errors.map((e) => e.code));
@@ -2009,49 +2253,58 @@ describe("Phase 6: linearity", () => {
   it("linear value used twice → DUPLICATED_LINEAR", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: LINEAR_INT, consume: CONSUME_LIN });
     // Two consume calls — each references x once → 2 uses total.
-    const result = typecheck(["+", ["call", "consume", "x"], ["call", "consume", "x"]], env);
+    const result = typecheck(
+      ["+", ["call", ["var", "consume"], ["var", "x"]], ["call", ["var", "consume"], ["var", "x"]]],
+      env,
+    );
     expect(result).toEqual(err("DUPLICATED_LINEAR"));
   });
 
   it("linear value used once → ok", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: LINEAR_INT, consume: CONSUME_LIN });
-    const result = typecheck(["call", "consume", "x"], env);
+    const result = typecheck(["call", ["var", "consume"], ["var", "x"]], env);
     expect(result).toEqual(ok(INT));
   });
 
   it("linear value never used (let-bound) → DROPPED_LINEAR", () => {
     const env = EMPTY_TYPE_ENV.extend({ mkLin: MK_LIN });
-    const result = typecheck(["let", [["x", ["call", "mkLin"]]], 0], env);
+    const result = typecheck(["let", [["x", ["call", ["var", "mkLin"]]]], 0], env);
     expect(result).toEqual(err("DROPPED_LINEAR"));
   });
 
   it("linear value used exactly once in let body → ok", () => {
     const env = EMPTY_TYPE_ENV.extend({ mkLin: MK_LIN, consume: CONSUME_LIN });
-    const result = typecheck(["let", [["x", ["call", "mkLin"]]], ["call", "consume", "x"]], env);
+    const result = typecheck(
+      ["let", [["x", ["call", ["var", "mkLin"]]]], ["call", ["var", "consume"], ["var", "x"]]],
+      env,
+    );
     expect(result).toEqual(ok(INT));
   });
 
   it("affine value used twice → DUPLICATED_AFFINE", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: AFFINE_INT, consume: CONSUME_AFF });
-    const result = typecheck(["+", ["call", "consume", "x"], ["call", "consume", "x"]], env);
+    const result = typecheck(
+      ["+", ["call", ["var", "consume"], ["var", "x"]], ["call", ["var", "consume"], ["var", "x"]]],
+      env,
+    );
     expect(result).toEqual(err("DUPLICATED_AFFINE"));
   });
 
   it("affine value used once → ok", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: AFFINE_INT, consume: CONSUME_AFF });
-    const result = typecheck(["call", "consume", "x"], env);
+    const result = typecheck(["call", ["var", "consume"], ["var", "x"]], env);
     expect(result).toEqual(ok(INT));
   });
 
   it("affine value never used → ok (droppable)", () => {
     const env = EMPTY_TYPE_ENV.extend({ mkAff: MK_AFF });
-    const result = typecheck(["let", [["x", ["call", "mkAff"]]], 0], env);
+    const result = typecheck(["let", [["x", ["call", ["var", "mkAff"]]]], 0], env);
     expect(result.ok).toBe(true);
   });
 
   it("linear value passed to function (consumed once) → ok", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: LINEAR_INT, consume: CONSUME_LIN });
-    const result = typecheck(["call", "consume", "x"], env);
+    const result = typecheck(["call", ["var", "consume"], ["var", "x"]], env);
     expect(result.ok).toBe(true);
   });
 
@@ -2061,14 +2314,22 @@ describe("Phase 6: linearity", () => {
   });
 
   it("linear fn parameter used exactly once → ok", () => {
-    const result = typecheck(["fn", [["x", "linear int"]], "x"]);
+    const result = typecheck(["fn", [["x", "linear int"]], ["var", "x"]]);
     expect(result.ok).toBe(true);
   });
 
   it("linear fn parameter used twice in body → DUPLICATED_LINEAR", () => {
     const env = EMPTY_TYPE_ENV.extend({ consume: CONSUME_LIN });
     const result = typecheck(
-      ["fn", [["x", "linear int"]], ["+", ["call", "consume", "x"], ["call", "consume", "x"]]],
+      [
+        "fn",
+        [["x", "linear int"]],
+        [
+          "+",
+          ["call", ["var", "consume"], ["var", "x"]],
+          ["call", ["var", "consume"], ["var", "x"]],
+        ],
+      ],
       env,
     );
     expect(result).toEqual(err("DUPLICATED_LINEAR"));
@@ -2082,7 +2343,15 @@ describe("Phase 6: linearity", () => {
   it("affine fn parameter used twice → DUPLICATED_AFFINE", () => {
     const env = EMPTY_TYPE_ENV.extend({ consume: CONSUME_AFF });
     const result = typecheck(
-      ["fn", [["x", "affine int"]], ["+", ["call", "consume", "x"], ["call", "consume", "x"]]],
+      [
+        "fn",
+        [["x", "affine int"]],
+        [
+          "+",
+          ["call", ["var", "consume"], ["var", "x"]],
+          ["call", ["var", "consume"], ["var", "x"]],
+        ],
+      ],
       env,
     );
     expect(result).toEqual(err("DUPLICATED_AFFINE"));
@@ -2095,7 +2364,15 @@ describe("Phase 6: linearity", () => {
       consume: CONSUME_LIN,
     });
     // MAX merge: each branch uses x once → final use count is 1.
-    const result = typecheck(["if", "b", ["call", "consume", "x"], ["call", "consume", "x"]], env);
+    const result = typecheck(
+      [
+        "if",
+        ["var", "b"],
+        ["call", ["var", "consume"], ["var", "x"]],
+        ["call", ["var", "consume"], ["var", "x"]],
+      ],
+      env,
+    );
     expect(result.ok).toBe(true);
   });
 
@@ -2106,7 +2383,16 @@ describe("Phase 6: linearity", () => {
       consume: CONSUME_LIN,
     });
     const result = typecheck(
-      ["if", "b", ["+", ["call", "consume", "x"], ["call", "consume", "x"]], 0],
+      [
+        "if",
+        ["var", "b"],
+        [
+          "+",
+          ["call", ["var", "consume"], ["var", "x"]],
+          ["call", ["var", "consume"], ["var", "x"]],
+        ],
+        0,
+      ],
       env,
     );
     expect(result).toEqual(err("DUPLICATED_LINEAR"));
@@ -2121,12 +2407,12 @@ describe("Phase 6: linearity", () => {
     const result = typecheck(
       [
         "match",
-        ["Some", "o"],
+        ["Some", ["var", "o"]],
         [
           ["Some", "_"],
-          ["call", "consume", "x"],
+          ["call", ["var", "consume"], ["var", "x"]],
         ],
-        [["None"], ["call", "consume", "x"]],
+        [["None"], ["call", ["var", "consume"], ["var", "x"]]],
       ],
       env,
     );
@@ -2142,12 +2428,16 @@ describe("Phase 6: linearity", () => {
     const result = typecheck(
       [
         "match",
-        ["Some", "o"],
+        ["Some", ["var", "o"]],
         [
           ["Some", "_"],
-          ["+", ["call", "consume", "x"], ["call", "consume", "x"]],
+          [
+            "+",
+            ["call", ["var", "consume"], ["var", "x"]],
+            ["call", ["var", "consume"], ["var", "x"]],
+          ],
         ],
-        [["None"], ["call", "consume", "x"]],
+        [["None"], ["call", ["var", "consume"], ["var", "x"]]],
       ],
       env,
     );
@@ -2164,7 +2454,11 @@ describe("Phase 6: linearity", () => {
       url: STRING,
     });
     const result = typecheck(
-      ["do", ["call.method", "net", "get", "url"], ["call.method", "net", "get", "url"]],
+      [
+        "do",
+        ["call.method", ["var", "net"], "get", ["var", "url"]],
+        ["call.method", ["var", "net"], "get", ["var", "url"]],
+      ],
       env,
     );
     expect(result).toEqual(err("DUPLICATED_LINEAR"));
@@ -2172,19 +2466,27 @@ describe("Phase 6: linearity", () => {
 
   it("non-linear code is unaffected (no linearity errors on plain int)", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: INT });
-    const result = typecheck(["+", "x", "x"], env);
+    const result = typecheck(["+", ["var", "x"], ["var", "x"]], env);
     expect(result).toEqual(ok(INT));
   });
 
   it("non-linear code in a fn body unaffected", () => {
-    const result = typecheck(["fn", [["x", "int"]], ["+", "x", "x"]]);
+    const result = typecheck(["fn", [["x", "int"]], ["+", ["var", "x"], ["var", "x"]]]);
     expect(result.ok).toBe(true);
   });
 
   it("linear used three times → DUPLICATED_LINEAR with count in message", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: LINEAR_INT, consume: CONSUME_LIN });
     const result = typecheck(
-      ["+", ["call", "consume", "x"], ["+", ["call", "consume", "x"], ["call", "consume", "x"]]],
+      [
+        "+",
+        ["call", ["var", "consume"], ["var", "x"]],
+        [
+          "+",
+          ["call", ["var", "consume"], ["var", "x"]],
+          ["call", ["var", "consume"], ["var", "x"]],
+        ],
+      ],
       env,
     );
     expect(result.ok).toBe(false);
@@ -2197,7 +2499,10 @@ describe("Phase 6: linearity", () => {
 
   it("linear let binding consumed by function call is OK", () => {
     const env = EMPTY_TYPE_ENV.extend({ mkLin: MK_LIN, consume: CONSUME_LIN });
-    const result = typecheck(["let", [["x", ["call", "mkLin"]]], ["call", "consume", "x"]], env);
+    const result = typecheck(
+      ["let", [["x", ["call", ["var", "mkLin"]]]], ["call", ["var", "consume"], ["var", "x"]]],
+      env,
+    );
     expect(result.ok).toBe(true);
   });
 });
@@ -2220,7 +2525,7 @@ describe("adversarial", () => {
 
   it("record-del on open record (fn param) succeeds — key may or may not be present", () => {
     // The row var absorbs the deleted key, so this typechecks.
-    const result = typecheck(["fn", ["r"], ["record-del", "r", "k"]]);
+    const result = typecheck(["fn", ["r"], ["record-del", ["var", "r"], "k"]]);
     expect(result.ok).toBe(true);
   });
 
@@ -2233,7 +2538,7 @@ describe("adversarial", () => {
   // ---- vals on heterogeneous record errors via unification ----
   it("vals on heterogeneous record → TYPE_MISMATCH", () => {
     const env = EMPTY_TYPE_ENV.extend({ s: STRING });
-    expect(typecheck(["vals", ["record", ["x", 1], ["y", "s"]]], env)).toEqual(
+    expect(typecheck(["vals", ["record", ["x", 1], ["y", ["var", "s"]]]], env)).toEqual(
       err("TYPE_MISMATCH"),
     );
   });
@@ -2276,7 +2581,7 @@ describe("adversarial", () => {
   it("merge of two open-row records loses precision (no fields known statically)", () => {
     // Both inputs have only row variables for content; result is an open
     // record with no known fields and a fresh tail.
-    const result = typecheck(["fn", ["a", "b"], ["merge", "a", "b"]]);
+    const result = typecheck(["fn", ["a", "b"], ["merge", ["var", "a"], ["var", "b"]]]);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(prettyType(result.type)).toContain("->");
@@ -2289,7 +2594,7 @@ describe("adversarial", () => {
     const env = EMPTY_TYPE_ENV.extend({ x: UNKNOWN });
     // Only Some covered — would normally be NON_EXHAUSTIVE, but x: unknown
     // suppresses the check.
-    const result = typecheck(["match", "x", [["Some", "v"], 1]], env);
+    const result = typecheck(["match", ["var", "x"], [["Some", "v"], 1]], env);
     expect(result.ok).toBe(true);
     if (result.ok) expect(prettyType(result.type)).toBe("int");
   });
@@ -2300,7 +2605,11 @@ describe("adversarial", () => {
     const CONSUME: MType = { kind: "fn", params: [LINEAR_INT], ret: INT };
     const env = EMPTY_TYPE_ENV.extend({ x: LINEAR_INT, consume: CONSUME });
     const result = typecheck(
-      ["let", [["r", ["record", ["v", "x"]]]], ["call", "consume", ["get", "r", "v"]]],
+      [
+        "let",
+        [["r", ["record", ["v", ["var", "x"]]]]],
+        ["call", ["var", "consume"], ["get", ["var", "r"], "v"]],
+      ],
       env,
     );
     expect(result.ok).toBe(true);
@@ -2312,7 +2621,7 @@ describe("adversarial", () => {
     const LINEAR_INT: MType = { kind: "linear", inner: INT };
     const CONSUME: MType = { kind: "fn", params: [LINEAR_INT], ret: INT };
     const env = EMPTY_TYPE_ENV.extend({ x: LINEAR_INT, consume: CONSUME });
-    const result = typecheck(["fn", [], ["call", "consume", "x"]], env);
+    const result = typecheck(["fn", [], ["call", ["var", "consume"], ["var", "x"]]], env);
     expect(result).toEqual(err("LINEAR_CAPTURED_BY_FN"));
   });
 
@@ -2323,7 +2632,11 @@ describe("adversarial", () => {
     const CONSUME: MType = { kind: "fn", params: [LINEAR_INT], ret: INT };
     const env = EMPTY_TYPE_ENV.extend({ x: LINEAR_INT, consume: CONSUME });
     const result = typecheck(
-      ["letrec", [["f", ["fn", [], ["call", "consume", "x"]]]], ["call", "f"]],
+      [
+        "letrec",
+        [["f", ["fn", [], ["call", ["var", "consume"], ["var", "x"]]]]],
+        ["call", ["var", "f"]],
+      ],
       env,
     );
     expect(result).toEqual(err("LINEAR_IN_LETREC"));
@@ -2335,14 +2648,14 @@ describe("adversarial", () => {
     const LINEAR_INT: MType = { kind: "linear", inner: INT };
     const CONSUME: MType = { kind: "fn", params: [LINEAR_INT], ret: INT };
     const env = EMPTY_TYPE_ENV.extend({ x: LINEAR_INT, consume: CONSUME });
-    const result = typecheck(["fn-once", [], ["call", "consume", "x"]], env);
+    const result = typecheck(["fn-once", [], ["call", ["var", "consume"], ["var", "x"]]], env);
     expect(result.ok).toBe(true);
   });
 
   it("fn-once produces the same fn type as fn", () => {
     // fn-once is a linearity-only annotation; the type is identical to fn.
-    const resultFn = typecheck(["fn", [["x", "int"]], ["+", "x", 1]]);
-    const resultFnOnce = typecheck(["fn-once", [["x", "int"]], ["+", "x", 1]]);
+    const resultFn = typecheck(["fn", [["x", "int"]], ["+", ["var", "x"], 1]]);
+    const resultFnOnce = typecheck(["fn-once", [["x", "int"]], ["+", ["var", "x"], 1]]);
     expect(resultFn.ok).toBe(true);
     expect(resultFnOnce.ok).toBe(true);
     if (resultFn.ok && resultFnOnce.ok) {
@@ -2356,7 +2669,10 @@ describe("adversarial", () => {
     const LINEAR_INT: MType = { kind: "linear", inner: INT };
     const CONSUME: MType = { kind: "fn", params: [LINEAR_INT], ret: INT };
     const env = EMPTY_TYPE_ENV.extend({ x: LINEAR_INT, consume: CONSUME });
-    const result = typecheck(["letrec", [["f", ["fn", [], 0]]], ["call", "consume", "x"]], env);
+    const result = typecheck(
+      ["letrec", [["f", ["fn", [], 0]]], ["call", ["var", "consume"], ["var", "x"]]],
+      env,
+    );
     expect(result.ok).toBe(true);
   });
 
@@ -2367,8 +2683,8 @@ describe("adversarial", () => {
     const result = typecheck(
       [
         "array",
-        ["merge", ["record", ["x", 1]], ["record", ["y", "s"]]],
-        ["merge", ["record", ["x", "s"]], ["record", ["y", 1]]],
+        ["merge", ["record", ["x", 1]], ["record", ["y", ["var", "s"]]]],
+        ["merge", ["record", ["x", ["var", "s"]]], ["record", ["y", 1]]],
       ],
       env,
     );
@@ -2377,7 +2693,7 @@ describe("adversarial", () => {
 
   it("fn reading field from unknown-typed record → return type is a fresh var", () => {
     // x: unknown bypasses row constraint generation; result is an unconstrained var.
-    const result = typecheck(["fn", [["r", "unknown"]], ["get", "r", "name"]]);
+    const result = typecheck(["fn", [["r", "unknown"]], ["get", ["var", "r"], "name"]]);
     expect(result.ok).toBe(true);
     if (result.ok) {
       const s = prettyType(result.type);
@@ -2388,11 +2704,11 @@ describe("adversarial", () => {
   it("polymorphic field-getter used at two different record shapes in same let", () => {
     const result = typecheck([
       "let",
-      [["g", ["fn", ["r"], ["get", "r", "name"]]]],
+      [["g", ["fn", ["r"], ["get", ["var", "r"], "name"]]]],
       [
         "array",
-        ["call", "g", ["record", ["name", 1]]],
-        ["call", "g", ["record", ["name", 2], ["age", 3]]],
+        ["call", ["var", "g"], ["record", ["name", 1]]],
+        ["call", ["var", "g"], ["record", ["name", 2], ["age", 3]]],
       ],
     ]);
     expect(result.ok).toBe(true);
@@ -2407,7 +2723,7 @@ describe("adversarial", () => {
       ret: INT,
     };
     const env = EMPTY_TYPE_ENV.extend({ pureF: PURE_FN });
-    const result = typecheck(["call", "pureF", ["fn", [], ["perform", "X", null]]], env);
+    const result = typecheck(["call", ["var", "pureF"], ["fn", [], ["perform", "X", null]]], env);
     expect(result).toEqual(err("TYPE_MISMATCH"));
   });
 
@@ -2416,10 +2732,10 @@ describe("adversarial", () => {
     const result = typecheck(
       [
         "handle",
-        ["do", ["perform", "T", 1], ["perform", "T", "s"]],
+        ["do", ["perform", "T", 1], ["perform", "T", ["var", "s"]]],
         [
           ["T", "v", "k"],
-          ["call", "k", "v"],
+          ["call", ["var", "k"], ["var", "v"]],
         ],
       ],
       env,

@@ -794,7 +794,8 @@ function compileExpr(expr: Expr, ctx: CompileCtx): JSExpr {
     return J.lit(JSON.stringify(expr));
   }
   if (typeof expr === "string") {
-    return varRef(expr, ctx);
+    // Bare strings in argument position are string literals.
+    return J.lit(serializeLit(expr));
   }
 
   const arr = expr as Expr[];
@@ -817,6 +818,16 @@ function compileExpr(expr: Expr, ctx: CompileCtx): JSExpr {
   const arg = (i: number): JSExpr => compileExpr(arr[i] as Expr, childCtx(ctx, i));
 
   switch (op) {
+    case "var": {
+      if (arr.length !== 2) {
+        throw new CompileError("var: requires exactly one argument", ctx.path);
+      }
+      const name = arr[1];
+      if (typeof name !== "string") {
+        throw new CompileError("var: argument must be a bare string name", ctx.path);
+      }
+      return varRef(name, ctx);
+    }
     case "+":
       return J.rtCall("_add", [arg(1), arg(2)]);
     case "-":
@@ -979,10 +990,19 @@ function compileExpr(expr: Expr, ctx: CompileCtx): JSExpr {
       const argEs = arr.slice(2).map((e, i) => compileExpr(e, childCtx(ctx, i + 2)));
       // If calling a known continuation variable inside a generator, delegate with yield*.
       const callee = arr[1];
+      const calleeName =
+        typeof callee === "string"
+          ? callee
+          : Array.isArray(callee) &&
+              callee.length === 2 &&
+              callee[0] === "var" &&
+              typeof callee[1] === "string"
+            ? callee[1]
+            : null;
       if (
         ctx.inGenerator &&
-        typeof callee === "string" &&
-        ctx.continuationVars.has(ctx.scope.resolve(callee) ?? "")
+        calleeName !== null &&
+        ctx.continuationVars.has(ctx.scope.resolve(calleeName) ?? "")
       ) {
         return J.yieldStar(J.call(fnE, argEs));
       }

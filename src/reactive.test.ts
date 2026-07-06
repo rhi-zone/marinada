@@ -12,7 +12,7 @@ describe("compileReactive", () => {
 
   it("single signal dep: reads and updates", () => {
     const x = signal<unknown>(10n);
-    const fn = compileReactive(["+", "x", 1]);
+    const fn = compileReactive(["+", ["var", "x"], 1]);
     const out = fn({ x });
     expect(out.get()).toBe(11n);
     x.set(20n);
@@ -22,7 +22,7 @@ describe("compileReactive", () => {
   it("two signal deps: updates on either change", () => {
     const a = signal<unknown>(3n);
     const b = signal<unknown>(4n);
-    const fn = compileReactive(["+", "a", "b"]);
+    const fn = compileReactive(["+", ["var", "a"], ["var", "b"]]);
     const out = fn({ a, b });
     expect(out.get()).toBe(7n);
     a.set(10n);
@@ -33,7 +33,7 @@ describe("compileReactive", () => {
 
   it("subscriber notified on dep change", () => {
     const x = signal<unknown>(5n);
-    const fn = compileReactive(["*", "x", 2]);
+    const fn = compileReactive(["*", ["var", "x"], 2]);
     const out = fn({ x });
     const cb = vi.fn();
     out.subscribe(cb);
@@ -43,7 +43,7 @@ describe("compileReactive", () => {
 
   it("subscriber not notified when value unchanged", () => {
     const x = signal<unknown>(5n);
-    const fn = compileReactive(["*", "x", 0]);
+    const fn = compileReactive(["*", ["var", "x"], 0]);
     const out = fn({ x });
     const cb = vi.fn();
     out.subscribe(cb);
@@ -55,7 +55,7 @@ describe("compileReactive", () => {
     const flag = signal<unknown>(true);
     const a = signal<unknown>(1n);
     const b = signal<unknown>(2n);
-    const fn = compileReactive(["if", "flag", "a", "b"]);
+    const fn = compileReactive(["if", ["var", "flag"], ["var", "a"], ["var", "b"]]);
     const out = fn({ flag, a, b });
     const cb = vi.fn();
     out.subscribe(cb);
@@ -81,7 +81,7 @@ describe("compileReactive", () => {
 
   it("let binding: reads signal inside let body", () => {
     const n = signal<unknown>(7n);
-    const fn = compileReactive(["let", [["x", "n"]], ["+", "x", 1]]);
+    const fn = compileReactive(["let", [["x", ["var", "n"]]], ["+", ["var", "x"], 1]]);
     const out = fn({ n });
     expect(out.get()).toBe(8n);
     n.set(9n);
@@ -91,7 +91,7 @@ describe("compileReactive", () => {
   it("string signals: both sides reactive", () => {
     const a = signal<unknown>("hello");
     const b = signal<unknown>(" world");
-    const fn = compileReactive(["str-concat", "a", "b"]);
+    const fn = compileReactive(["str-concat", ["var", "a"], ["var", "b"]]);
     const out = fn({ a, b });
     expect(out.get()).toBe("hello world");
     a.set("bye");
@@ -103,8 +103,14 @@ describe("compileReactive", () => {
       compileReactive([
         "handle",
         ["perform", "Id", 42],
-        [["Id", "v", "k"], "v"],
-        [["return", "x"], "x"],
+        [
+          ["Id", "v", "k"],
+          ["var", "v"],
+        ],
+        [
+          ["return", "x"],
+          ["var", "x"],
+        ],
       ]),
     ).not.toThrow();
   });
@@ -115,8 +121,14 @@ describe("compileReactive (effectful — interpreter path)", () => {
     const expr: Expr = [
       "handle",
       ["perform", "Greeting", 42],
-      [["Greeting", "msg", "k"], "msg"],
-      [["return", "x"], "x"],
+      [
+        ["Greeting", "msg", "k"],
+        ["var", "msg"],
+      ],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     const fn = compileReactive(expr);
     const out = fn({});
@@ -127,12 +139,15 @@ describe("compileReactive (effectful — interpreter path)", () => {
     const x = signal<unknown>(5n);
     const expr: Expr = [
       "handle",
-      ["perform", "Double", "x"],
+      ["perform", "Double", ["var", "x"]],
       [
         ["Double", "v", "k"],
-        ["call", "k", ["*", "v", 2]],
+        ["call", ["var", "k"], ["*", ["var", "v"], 2]],
       ],
-      [["return", "r"], "r"],
+      [
+        ["return", "r"],
+        ["var", "r"],
+      ],
     ];
     const fn = compileReactive(expr);
     const out = fn({ x });
@@ -145,12 +160,15 @@ describe("compileReactive (effectful — interpreter path)", () => {
     const n = signal<unknown>(3n);
     const expr: Expr = [
       "handle",
-      ["perform", "Id", "n"],
+      ["perform", "Id", ["var", "n"]],
       [
         ["Id", "v", "k"],
-        ["call", "k", "v"],
+        ["call", ["var", "k"], ["var", "v"]],
       ],
-      [["return", "r"], "r"],
+      [
+        ["return", "r"],
+        ["var", "r"],
+      ],
     ];
     const fn = compileReactive(expr);
     const out = fn({ n });
@@ -169,7 +187,7 @@ describe("compileReactive (effectful — interpreter path)", () => {
 
   it("fn with effect in body: routes to interpreter, returns function value", () => {
     // JIT can't compile perform anywhere — containsEffects is conservative
-    const expr: Expr = ["fn", ["x"], ["perform", "IO", "x"]];
+    const expr: Expr = ["fn", ["x"], ["perform", "IO", ["var", "x"]]];
     expect(() => compileReactive(expr)).not.toThrow();
     const fn = compileReactive(expr);
     const out = fn({});
@@ -182,12 +200,15 @@ describe("compileReactive (effectful — interpreter path)", () => {
     // expr only reads x, not unused
     const expr: Expr = [
       "handle",
-      ["perform", "Id", "x"],
+      ["perform", "Id", ["var", "x"]],
       [
         ["Id", "v", "k"],
-        ["call", "k", "v"],
+        ["call", ["var", "k"], ["var", "v"]],
       ],
-      [["return", "r"], "r"],
+      [
+        ["return", "r"],
+        ["var", "r"],
+      ],
     ];
     const fn = compileReactive(expr);
     const out = fn({ x, unused });

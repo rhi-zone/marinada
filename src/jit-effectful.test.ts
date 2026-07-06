@@ -24,7 +24,7 @@ describe("compileEffectful — Phase 1: perform", () => {
   });
 
   it("perform with env variable as payload", () => {
-    const fn = compileEffectful(["perform", "Tag", "x"]);
+    const fn = compileEffectful(["perform", "Tag", ["var", "x"]]);
     const gen = fn({ x: 10n });
     const step = gen.next();
     expect(step.done).toBe(false);
@@ -38,8 +38,14 @@ describe("compileEffectful — Phase 2: handle", () => {
     const expr = [
       "handle",
       ["perform", "Greeting", 42],
-      [["Greeting", "msg", "k"], "msg"],
-      [["return", "x"], "x"],
+      [
+        ["Greeting", "msg", "k"],
+        ["var", "msg"],
+      ],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     const fn = compileEffectful(expr);
     const gen = fn({});
@@ -51,12 +57,15 @@ describe("compileEffectful — Phase 2: handle", () => {
   it("one-shot resume: handler calls k once", () => {
     const expr = [
       "handle",
-      ["+", ["perform", "Double", "x"], 1],
+      ["+", ["perform", "Double", ["var", "x"]], 1],
       [
         ["Double", "v", "k"],
-        ["call", "k", ["*", "v", 2]],
+        ["call", ["var", "k"], ["*", ["var", "v"], 2]],
       ],
-      [["return", "r"], "r"],
+      [
+        ["return", "r"],
+        ["var", "r"],
+      ],
     ];
     const fn = compileEffectful(expr);
     // x=5 → Double(5) → k(10) → 10+1=11
@@ -73,7 +82,7 @@ describe("compileEffectful — Phase 2: handle", () => {
       ["do", ["perform", "Yield", 1], ["perform", "Yield", 2], ["perform", "Yield", 3]],
       [
         ["Yield", "v", "k"],
-        ["+", "v", ["call", "k", null]],
+        ["+", ["var", "v"], ["call", ["var", "k"], null]],
       ],
       [["return", "_"], 0],
     ];
@@ -89,8 +98,14 @@ describe("compileEffectful — Phase 2: handle", () => {
     const expr = [
       "handle",
       ["perform", "Unhandled", 0],
-      [["Other", "v", "k"], "v"],
-      [["return", "x"], "x"],
+      [
+        ["Other", "v", "k"],
+        ["var", "v"],
+      ],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     const fn = compileEffectful(expr);
     const gen = fn({});
@@ -107,12 +122,21 @@ describe("compileEffectful — Phase 2: handle", () => {
         ["perform", "Inner", 1],
         [
           ["Inner", "v", "k"],
-          ["call", "k", ["+", "v", 10]],
+          ["call", ["var", "k"], ["+", ["var", "v"], 10]],
         ],
-        [["return", "x"], "x"],
+        [
+          ["return", "x"],
+          ["var", "x"],
+        ],
       ],
-      [["Outer", "v", "k"], "v"],
-      [["return", "x"], "x"],
+      [
+        ["Outer", "v", "k"],
+        ["var", "v"],
+      ],
+      [
+        ["return", "x"],
+        ["var", "x"],
+      ],
     ];
     const fn = compileEffectful(expr);
     const gen = fn({});

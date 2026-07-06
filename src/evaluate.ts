@@ -311,12 +311,9 @@ export function* evalGen(expr: Expr, env: Env): EvalGen {
     }
   }
   if (typeof expr === "string") {
-    // Bare strings are variable references
-    const val = env.lookup(expr);
-    if (val === undefined) {
-      return err("UNDEFINED_VAR", [], "undefined variable: " + expr);
-    }
-    return ok(val);
+    // Bare strings in argument position are string literals (value-independent).
+    // A variable reference is the explicit ["var", name] op (see below).
+    return ok({ kind: "string", value: expr });
   }
 
   // Non-array object: an opaque Marinada Value embedded directly in the Expr
@@ -350,6 +347,16 @@ export function* evalGen(expr: Expr, env: Env): EvalGen {
   }
 
   switch (op) {
+    // --- Variable reference ---
+    case "var": {
+      if (arr.length !== 2) return err("ARITY_ERROR", [], "var requires exactly 1 arg");
+      const name = arr[1];
+      if (typeof name !== "string") return err("UNKNOWN_OP", [], "var requires a bare string name");
+      const v = env.lookup(name);
+      if (v === undefined) return err("UNDEFINED_VAR", [], "undefined variable: " + name);
+      return ok(v);
+    }
+
     // --- Data access ---
     case "get": {
       if (arr.length !== 3)
